@@ -37,21 +37,16 @@ jobs:
           git -C "$RUNNER_TEMP/kolmafia" checkout "$SHA"
           tools/sync-upstream.sh "$RUNNER_TEMP/kolmafia"
 
-      # A release tag builds the release APK below, which compiles the same code: no separate debug build.
-      - name: Debug APK
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: ./gradlew :app:assembleDebug --stacktrace
-
-      # Optional release signing: add these four repository secrets to get a signed release APK.
-      - name: Release signing config
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Use the same private signing key for trusted preview and release builds.
+      - name: Signing config
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             {
               echo "storeFile=$RUNNER_TEMP/release.jks"
@@ -59,10 +54,19 @@ jobs:
               echo "keyAlias=$KEY_ALIAS"
               echo "keyPassword=$KEY_PASSWORD"
             } > keystore.properties
-            echo "Signing the release APK."
+            echo "Permanent signing configured."
           else
-            echo "No signing secrets: the release APK will be unsigned."
+            echo "::error::Configure all four signing secrets before distributing APKs."
+            exit 1
           fi
+
+
+      # A release tag builds the release APK below, which compiles the same code: no separate debug build.
+      - name: Debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          KOLMOB_PREVIEW_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Release APK
         if: startsWith(github.ref, 'refs/tags/v')
