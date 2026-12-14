@@ -196,6 +196,8 @@ class ScriptsFragment : FullScreenDialog() {
                 ctx.getSharedPreferences("kolmob", android.content.Context.MODE_PRIVATE)
                     .getLong("script_last_run:" + ScriptFiles.relName(scriptsDir, it), 0L)
             }.thenBy { it.name.lowercase(Locale.ROOT) })
+            section("RECOMMENDED SCRIPTS", "Browse") { addProjectDialog() }
+            row("project", KC.accent, "Community script catalog", "Farming, ascension and inventory tools · tap to install", true, { addProjectDialog() })
             section("QUICK RUN", "Search") {
                 val input = EditText(ctx).apply { hint = "Script name"; setSingleLine() }
                 ScrollSafeDialogBuilder(ctx).setTitle("Find a script").setView(input)
@@ -689,7 +691,9 @@ class ScriptsFragment : FullScreenDialog() {
             box.addView(label(name, 15f, KC.text, true).apply { setPadding(0, dp(8), 0, 0); setOnClickListener { input.setText(url) } })
             box.addView(label(desc, 12f, KC.muted).apply { setOnClickListener { input.setText(url) } })
         }
-        popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs")
+        popular("garbo", "https://github.com/loathers/garbage-collector", "Meat farming; check required gear and configuration before running")
+        popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs; configure before running")
+        popular("Philter", "https://github.com/Loathing-Associates-Scripting-Society/philter", "Inventory cleanup; review disposal rules before running")
         popular("zlib", "https://svn.code.sf.net/p/zlib/code", "A shared library many scripts need")
         ScrollSafeDialogBuilder(ctx).setTitle("Add a project").setView(ScrollView(ctx).apply { addView(box) })
             .setPositiveButton("Install") { _, _ ->
