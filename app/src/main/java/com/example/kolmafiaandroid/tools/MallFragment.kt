@@ -66,6 +66,10 @@ class MallFragment : FullScreenDialog() {
             setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEARCH) { runSearch(text.toString()); true } else false }
         }
         root.addView(search)
+        root.addView(com.google.android.material.button.MaterialButton(ctx).apply {
+            text = "Mall Bot · Scan deals"
+            setOnClickListener { scanDeals() }
+        })
         filterBar = com.example.kolmafiaandroid.ui.ItemFilterBar(ctx, "mall") { if (isAdded) showOffers() }
         root.addView(filterBar)
         status = label(ctx, "Type an item name and search.", 13f, KC.muted).apply { setPadding(0, dp(ctx, 4), 0, dp(ctx, 8)) }
@@ -74,6 +78,56 @@ class MallFragment : FullScreenDialog() {
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         refreshMeat()
         return root
+    }
+
+    /** Preview only: compare the cheapest offer against the third distinct shop price.
+     * Never spend meat or list items without a separate user action.
+     */
+    private fun scanDeals() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply { hint = "Item names, one per line"; minLines = 3 }
+        com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(ctx)
+            .setTitle("Mall Bot watchlist")
+            .setMessage("Preview potential flips. Maximum 10 items per scan; 15% minimum estimated return. Listed prices do not guarantee sales.")
+            .setView(input)
+            .setPositiveButton("Scan") { _, _ ->
+                val names = input.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
+                if (names.isNotEmpty()) scanWatchlist(names)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun scanWatchlist(names: List<String>) {
+        val results = mutableListOf<String>()
+        fun next(index: Int) {
+            if (!isAdded || view == null) return
+            if (index >= names.size) {
+                status.text = "Mall Bot scan complete"
+                com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(requireContext())
+                    .setTitle("Potential flips · preview only")
+                    .setMessage(results.joinToString("\n\n").ifBlank { "No qualifying offers found." })
+                    .setPositiveButton("Close", null).show()
+                return
+            }
+            val name = names[index]
+            status.text = "Scanning ${index + 1}/${names.size}: $name"
+            KolEngineHost.mallSearch(name, 30) { json ->
+                val arr = try { JSONObject(json).optJSONArray("results") } catch (_: Exception) { null }
+                val matches = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }
+                    .filter { android.text.Html.fromHtml(it.optString("name"), 0).toString().trim().equals(name, true) &&
+                        it.optString("cost").isEmpty() && it.optLong("price") > 0 && it.optInt("quantity") > 0 }
+                    .sortedBy { it.optLong("price") }.distinctBy { it.optString("shop") }
+                if (matches.size >= 3) {
+                    val low = matches.first().optLong("price")
+                    val target = matches[2].optLong("price") - 1
+                    val gain = target - low
+                    if (low <= 1_000_000L && gain.toDouble() / low >= 0.15) {
+                        results.add("$name: buy ${fmt.format(low)}, estimated resale ${fmt.format(target)}, gross spread ${fmt.format(gain)} meat/unit")
+                    }
+                }
+                activity?.runOnUiThread { next(index + 1) }
+            }
+        }
+        next(0)
     }
 
     private fun refreshMeat() {
