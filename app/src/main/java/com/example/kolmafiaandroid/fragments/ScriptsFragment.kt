@@ -667,6 +667,14 @@ class ScriptsFragment : FullScreenDialog() {
         }
         popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs")
         popular("zlib", "https://svn.code.sf.net/p/zlib/code", "A shared library many scripts need")
+        popular("garbo", "https://github.com/loathers/garbage-collector", "Daily meat farming; requires configuration")
+        popular("CONSUME", "https://github.com/soolar/CONSUME.ash", "Diet optimization; set value of adventure first")
+        popular("TourGuide", "https://github.com/loathers/TourGuide", "Quest guidance in the relay browser")
+        popular("Universal Recovery", "https://svn.code.sf.net/p/kolmafiascripts/mafiarecovery/code/", "HP and MP recovery")
+        popular("Philter", "https://github.com/Loathing-Associates-Scripting-Society/philter", "Inventory cleanup; configure rules before running")
+        popular("Bountiful", "https://github.com/loathers/bountiful", "Daily bounty hunting")
+        popular("ChIT", "https://github.com/loathers/ChIT", "Relay character pane enhancements")
+        popular("autosea (experimental)", "https://github.com/grimwiz/autosea", "Sea quest automation; in development")
         ScrollSafeDialogBuilder(ctx).setTitle("Add a project").setView(ScrollView(ctx).apply { addView(box) })
             .setPositiveButton("Install") { _, _ ->
                 val url = input.text.toString().trim()
