@@ -494,7 +494,7 @@ class DashboardFragment : Fragment() {
         if (cli == "familiar") rows += com.example.kolmafiaandroid.ui.PickRow("Open KoL's familiar page", "For familiars whose items aren't listed here", tag = "\u0000page")
         pickList(slot.getString("label"), rows, onLongPick = { r ->
             val name = r.tag as? String ?: ""
-            if (name.isNotEmpty() && !name.startsWith("\u0000")) com.example.kolmafiaandroid.tools.ItemActions.openWiki(ctx, name)
+            if (name.isNotEmpty() && !name.startsWith("\u0000")) com.example.kolmafiaandroid.tools.ItemActions.openWiki(requireContext(), name)
         }) { r ->
             val n = r.tag as String
             if (n == "\u0000all") { showAllGear(slot.getString("label"), cli); return@pickList }
