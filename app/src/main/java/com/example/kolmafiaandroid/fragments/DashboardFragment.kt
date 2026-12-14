@@ -323,9 +323,8 @@ class DashboardFragment : Fragment() {
         best.addView(row(ctx, "Maximize equipment", "Choose a goal, preview changes, then equip or undo", {
             com.example.kolmafiaandroid.tools.MaximizerFragment.show(requireActivity().supportFragmentManager)
         }, green))
-        best.addView(row(ctx, "Undo the last change", "Back to what you wore before", { act("outfit checkpoint") }, green))
         val eqCard = card(ctx, body, "Equipment")
-        eqCard.addView(label(ctx, "Tap any slot to change equipment.", 12f, muted))
+        eqCard.addView(label(ctx, "Tap to change • Hold to inspect", 12f, muted))
         val eq = o.optJSONArray("equipment") ?: JSONArray()
         for (i in 0 until eq.length()) eqCard.addView(equipmentRow(eq.getJSONObject(i)))
         val more = card(ctx, body, "Outfits and familiar")
@@ -468,6 +467,11 @@ class DashboardFragment : Fragment() {
         r.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(label(ctx, "›", 20f, muted))
         clickable(r) { chooseItem(slot) }
+        r.setOnLongClickListener {
+            if (current.isNotEmpty()) com.example.kolmafiaandroid.tools.ItemActions.openWiki(ctx, current)
+            else chooseItem(slot)
+            true
+        }
         return r
     }
 
@@ -488,7 +492,10 @@ class DashboardFragment : Fragment() {
         }
         rows += com.example.kolmafiaandroid.ui.PickRow("Show everything I own…", "Includes closet, storage and what you can't wear yet", tag = "\u0000all")
         if (cli == "familiar") rows += com.example.kolmafiaandroid.ui.PickRow("Open KoL's familiar page", "For familiars whose items aren't listed here", tag = "\u0000page")
-        pickList(slot.getString("label"), rows) { r ->
+        pickList(slot.getString("label"), rows, onLongPick = { r ->
+            val name = r.tag as? String ?: ""
+            if (name.isNotEmpty() && !name.startsWith("\u0000")) com.example.kolmafiaandroid.tools.ItemActions.openWiki(ctx, name)
+        }) { r ->
             val n = r.tag as String
             if (n == "\u0000all") { showAllGear(slot.getString("label"), cli); return@pickList }
             if (n == "\u0000page") { (activity as? com.example.kolmafiaandroid.MainActivity)?.openGamePage("familiar.php"); return@pickList }
