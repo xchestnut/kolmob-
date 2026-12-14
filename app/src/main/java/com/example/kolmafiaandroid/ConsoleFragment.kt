@@ -408,6 +408,8 @@ class ConsoleFragment : Fragment() {
         hubTabs = tabs
         hubHost = host
         host.addView(console, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The main Scripts navigation opens the script manager first; Console remains one tap away.
+        host.post { if (hubHost === host && isAdded && view != null) selectHubTab(1) }
         return android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             addView(tabs)
