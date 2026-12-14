@@ -196,6 +196,13 @@ class ScriptsFragment : FullScreenDialog() {
                 ctx.getSharedPreferences("kolmob", android.content.Context.MODE_PRIVATE)
                     .getLong("script_last_run:" + ScriptFiles.relName(scriptsDir, it), 0L)
             }.thenBy { it.name.lowercase(Locale.ROOT) })
+            section("GAMEPLAY AUTOMATION", "Browse") { addProjectDialog() }
+            automationRow("Ascension", "autoscend.ash", "https://github.com/loathers/autoscend")
+            automationRow("Bounty hunting", "bountiful.ash", "https://github.com/loathers/bountiful")
+            automationRow("Meat farming", "garbo.ash", "https://github.com/loathers/garbage-collector")
+            row("project", KC.accent, "Daily chores", "Run KoLmafia Breakfast", true, {
+                com.example.kolmafiaandroid.tools.ScriptRunSheet.run(requireActivity(), "Breakfast", "breakfast")
+            })
             section("RECOMMENDED SCRIPTS", "Browse") { addProjectDialog() }
             row("project", KC.accent, "Community script catalog", "Ascension and farming automation · tap to install", true, { addProjectDialog() })
             section("QUICK RUN", "Search") {
@@ -284,6 +291,17 @@ class ScriptsFragment : FullScreenDialog() {
         ScrollSafeDialogBuilder(requireContext()).setTitle(f.name)
             .setItems(labels.toTypedArray()) { _, which -> acts[which]() }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun automationRow(title: String, filename: String, url: String) {
+        val script = ScriptFiles.list(scriptsDir).firstOrNull { it.name.equals(filename, true) }
+        row("project", KC.accent, title, if (script != null) "Installed · tap to run" else "Tap to install community script", true, {
+            if (script != null) runScript(script)
+            else if (!installing) ScrollSafeDialogBuilder(requireContext()).setTitle("Install $title?")
+                .setMessage("Install the upstream project and its dependencies. Review script settings before running.")
+                .setPositiveButton("Install") { _, _ -> install(url, "global") }
+                .setNegativeButton("Cancel", null).show()
+        })
     }
 
     private fun runScript(f: File) {
@@ -692,6 +710,7 @@ class ScriptsFragment : FullScreenDialog() {
             box.addView(label(desc, 12f, KC.muted).apply { setOnClickListener { input.setText(url) } })
         }
         popular("garbo", "https://github.com/loathers/garbage-collector", "Meat farming; check required gear and configuration before running")
+        popular("Bountiful", "https://github.com/loathers/bountiful", "Community bounty hunting automation")
         popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs; configure before running")
         popular("zlib", "https://svn.code.sf.net/p/zlib/code", "A shared library many scripts need")
         ScrollSafeDialogBuilder(ctx).setTitle("Add a project").setView(ScrollView(ctx).apply { addView(box) })
