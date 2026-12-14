@@ -191,6 +191,28 @@ class ScriptsFragment : FullScreenDialog() {
             return
         }
         if (atRoot) {
+            val ctx = requireContext()
+            val quick = ScriptFiles.forLists(ctx, scriptsDir, compareByDescending<File> {
+                ctx.getSharedPreferences("kolmob", android.content.Context.MODE_PRIVATE)
+                    .getLong("script_last_run:" + ScriptFiles.relName(scriptsDir, it), 0L)
+            }.thenBy { it.name.lowercase(Locale.ROOT) })
+            section("QUICK RUN", "Search") {
+                val input = EditText(ctx).apply { hint = "Script name"; setSingleLine() }
+                ScrollSafeDialogBuilder(ctx).setTitle("Find a script").setView(input)
+                    .setPositiveButton("Find") { _, _ ->
+                        val matches = quick.filter { ScriptFiles.relName(scriptsDir, it).contains(input.text.toString().trim(), ignoreCase = true) }
+                        if (matches.isEmpty()) Toast.makeText(ctx, "No matching scripts", Toast.LENGTH_SHORT).show()
+                        else ScrollSafeDialogBuilder(ctx).setTitle("Run script")
+                            .setItems(matches.map { ScriptFiles.relName(scriptsDir, it) }.toTypedArray()) { _, i -> runScript(matches[i]) }
+                            .setNegativeButton("Cancel", null).show()
+                    }.setNegativeButton("Cancel", null).show()
+            }
+            if (quick.isEmpty()) list.addView(label("Install or import a script with ＋ to get started.", 14f, KC.muted))
+            for (f in quick.take(8)) {
+                val name = ScriptFiles.relName(scriptsDir, f)
+                row("file", KC.accent, (if (ScriptFiles.isFavourite(ctx, name)) "★ " else "") + f.name,
+                    "Tap to run · hold for options", true, { runScript(f) }, { itemMenu(f) })
+            }
             val projects = scanProjects()
             if (projects.isNotEmpty() || installing) {
                 val working = projects.count { it.name in busy } + (if (installing) 1 else 0)
@@ -264,6 +286,8 @@ class ScriptsFragment : FullScreenDialog() {
 
     private fun runScript(f: File) {
         val rel = ScriptFiles.relName(scriptsDir, f)
+        requireContext().getSharedPreferences("kolmob", android.content.Context.MODE_PRIVATE)
+            .edit().putLong("script_last_run:" + rel, System.currentTimeMillis()).apply()
         com.example.kolmafiaandroid.tools.ScriptRunSheet.run(requireActivity(), rel, "call $rel")
     }
 
