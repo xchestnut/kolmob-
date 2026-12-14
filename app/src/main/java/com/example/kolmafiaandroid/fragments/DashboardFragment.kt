@@ -319,28 +319,13 @@ class DashboardFragment : Fragment() {
 
     private fun gearTab(o: JSONObject) {
         val ctx = requireContext()
-        val best = card(ctx, body, "Best gear for…")
-        best.addView(label(ctx, "Wear the best gear you own for a goal (ties go to the stronger item).", 12f, muted).apply { setPadding(0, dp(ctx, 2), 0, dp(ctx, 8)) })
-        val goals = com.example.kolmafiaandroid.tools.GearGoals.list
-        val goalPick = com.example.kolmafiaandroid.ui.Dropdown(ctx, "Best gear for", goals.map { it.first } + "Something else…", gearGoal.coerceIn(0, goals.size)) { gearGoal = it }
-        val goRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        goRow.addView(goalPick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        goRow.addView(com.google.android.material.button.MaterialButton(ctx).apply {
-            text = "Wear it"
-            setOnClickListener {
-                val i = goalPick.selectedIndex
-                if (i < goals.size) equipBest(goals[i].first, goals[i].second) else {
-                    val input = android.widget.EditText(ctx).apply { hint = "e.g. item drop, -combat"; maxLines = 1 }
-                    com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(ctx).setTitle("Best gear for")
-                        .setView(input)
-                        .setPositiveButton("Wear it") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let { equipBest(it, it) } }
-                        .setNegativeButton("Cancel", null).show()
-                }
-            }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(ctx, 10) })
-        best.addView(goRow)
+        val best = card(ctx, body, "Equipment optimizer")
+        best.addView(row(ctx, "Maximize equipment", "Choose a goal, preview changes, then equip or undo", {
+            com.example.kolmafiaandroid.tools.MaximizerFragment.show(requireActivity().supportFragmentManager)
+        }, green))
         best.addView(row(ctx, "Undo the last change", "Back to what you wore before", { act("outfit checkpoint") }, green))
         val eqCard = card(ctx, body, "Equipment")
+        eqCard.addView(label(ctx, "Tap any slot to change equipment.", 12f, muted))
         val eq = o.optJSONArray("equipment") ?: JSONArray()
         for (i in 0 until eq.length()) eqCard.addView(equipmentRow(eq.getJSONObject(i)))
         val more = card(ctx, body, "Outfits and familiar")
