@@ -23,6 +23,12 @@ object GearGoals {
         "Familiar weight" to "familiar weight",
         "HP regen" to "hp regen",
         "MP regen" to "mp regen",
+        "Rollover adventures" to "adv",
+        "Underwater" to "sea",
+        "Underwater meat" to "meat drop, sea",
+        "Underwater items" to "item drop, sea",
+        "Sea combat" to "mainstat, effective, sea",
+        "PvP rollover" to "pvp fights",
     )
 
     // plain names for KoLmafia's own presets (maximizerList); anything else shows as the expression itself
@@ -38,6 +44,12 @@ object GearGoals {
         "spooky res" to "Spooky resistance", "stench res" to "Stench resistance", "sleaze res" to "Sleaze resistance",
         "all res" to "All resistances", "mp regen" to "MP regen", "+four songs" to "Four songs",
     )
+
+    /** Append missing app goals without removing or reordering engine goals. */
+    fun extend(engineGoals: List<Pair<String, String>>): List<Pair<String, String>> {
+        val existing = engineGoals.map { it.second.trim().lowercase() }.toSet()
+        return engineGoals + list.takeLast(6).filter { it.second.trim().lowercase() !in existing }
+    }
 
     /** What to call an expression in a list. */
     fun label(expr: String): String = names[expr.trim().lowercase()] ?: expr
