@@ -20,7 +20,7 @@ android {
         val tagVersion = (System.getenv("KOLMOB_VERSION") ?: System.getenv("GITHUB_REF_NAME"))
             ?.removePrefix("v")?.takeIf { Regex("""\d+\.\d+\.\d+""").matches(it) }
         versionName = System.getenv("KOLMOB_VERSION_NAME") ?: tagVersion ?: "dev"
-        versionCode = tagVersion?.split(".")?.map { it.toInt() }?.let { (a, b, c) -> a * 1_000_000 + b * 1_000 + c } ?: 1
+        versionCode = tagVersion?.split(".")?.map { it.toInt() }?.let { (a, b, c) -> a * 1_000_000 + b * 1_000 + c } ?: (System.getenv("KOLMOB_PREVIEW_VERSION_CODE")?.toIntOrNull() ?: 1)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -48,6 +48,7 @@ android {
 
     buildTypes {
         debug {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             manifestPlaceholders["kolmobHooks"] = "true"
         }
         // Optimised, non-debuggable build signed with the debug key: ART can compile it ahead of time
