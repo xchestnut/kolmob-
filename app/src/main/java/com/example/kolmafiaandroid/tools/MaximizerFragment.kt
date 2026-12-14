@@ -119,6 +119,10 @@ class MaximizerFragment : FullScreenDialog() {
         val undo = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Undo gear"; isAllCaps = false; letterSpacing = 0f; setOnClickListener { undoGear() } }
         bar.addView(wearAll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 8) })
         bar.addView(undo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val preview = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Preview outfit"; isAllCaps = false; setOnClickListener { previewOutfit() }
+        }
+        outer.addView(preview)
         outer.addView(bar)
 
         showMaxPrice()
@@ -223,7 +227,7 @@ class MaximizerFragment : FullScreenDialog() {
                     val list = (0 until a.length()).map { a.getString(it) }
                     if (list.isNotEmpty()) {
                         val was = expression()
-                        goals = list.map { GearGoals.label(it) to it }
+                        goals = (list.map { GearGoals.label(it) to it } + GearGoals.list).distinctBy { it.second.trim().lowercase() }
                         if (customExpr.isEmpty()) goalIndex = goals.indexOfFirst { it.second == was }.coerceAtLeast(0)
                         goal.options = goalNames()
                         restoreGoal()
@@ -367,6 +371,27 @@ class MaximizerFragment : FullScreenDialog() {
             .setPositiveButton("Do it") { _, _ -> apply(i.toString(), b.optBoolean("equip"), "Done: $title") }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun previewOutfit() {
+        if (busy || loading) return
+        val gear = boosts.filter { it.optBoolean("equip") }
+        if (gear.isEmpty()) {
+            ScrollSafeDialogBuilder(requireContext()).setTitle("Outfit preview")
+                .setMessage("No gear suggestions available. Enable Gear under Look at and maximize again.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val details = gear.joinToString("\n\n") { b ->
+            val (badge, title, detail) = describe(b)
+            val gain = b.optDouble("gain")
+            val action = if (b.optString("cmd").isBlank()) "KEEP" else badge
+            "$action: $title" + (if (detail.isNotBlank()) "\n$detail" else "") +
+                (if (gain.isFinite() && gain != 0.0) "\nGoal score change: %+.1f".format(gain) else "")
+        }
+        ScrollSafeDialogBuilder(requireContext()).setTitle("Outfit preview")
+            .setMessage(heading.text.toString() + "\n\n" + details)
+            .setPositiveButton("Close", null).show()
     }
 
     private fun wearAllGear() {
