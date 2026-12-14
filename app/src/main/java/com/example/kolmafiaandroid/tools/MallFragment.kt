@@ -83,24 +83,39 @@ class MallFragment : FullScreenDialog() {
     /** Preview only: compare the cheapest offer against the third distinct shop price.
      * Never spend meat or list items without a separate user action.
      */
+    private var scanRunning = false
+    private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     private fun scanDeals() {
+        if (scanRunning) {
+            scanRunning = false
+            status.text = "Mall Bot stopped"
+            return
+        }
         val ctx = requireContext()
-        val input = EditText(ctx).apply { hint = "Item names, one per line"; minLines = 3 }
         com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(ctx)
-            .setTitle("Mall Bot watchlist")
-            .setMessage("Preview potential flips. Maximum 10 items per scan; 15% minimum estimated return. Listed prices do not guarantee sales.")
-            .setView(input)
-            .setPositiveButton("Scan") { _, _ ->
-                val names = input.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
-                if (names.isNotEmpty()) scanWatchlist(names)
+            .setTitle("Scan all tradeable items")
+            .setMessage("Scan the item database using cached historical prices, then check eligible items one at a time. Tap Scan deals again to stop. Preview only; no purchases.")
+            .setPositiveButton("Start") { _, _ ->
+                scanRunning = true
+                status.text = "Reading item database…"
+                KolEngineHost.probeResult = null
+                KolEngineHost.execute("ash string names; foreach it in \$items[] { if (it.tradeable && historical_price(it) > 0 && historical_price(it) <= 1000000) names += to_string(it) + \"~~NL~~\"; } print(\"@@P@@\" + names);") {
+                    val names = KolEngineHost.probeResult.orEmpty().split("~~NL~~").filter { it.isNotBlank() }.distinct()
+                    KolEngineHost.probeResult = null
+                    activity?.runOnUiThread {
+                        if (scanRunning && isAdded && view != null) scanWatchlist(names)
+                    }
+                }
             }.setNegativeButton("Cancel", null).show()
     }
 
     private fun scanWatchlist(names: List<String>) {
         val results = mutableListOf<String>()
         fun next(index: Int) {
-            if (!isAdded || view == null) return
+            if (!scanRunning || !isAdded || view == null) return
             if (index >= names.size) {
+                scanRunning = false
                 status.text = "Mall Bot scan complete"
                 com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(requireContext())
                     .setTitle("Potential flips · preview only")
@@ -124,7 +139,7 @@ class MallFragment : FullScreenDialog() {
                         results.add("$name: buy ${fmt.format(low)}, estimated resale ${fmt.format(target)}, gross spread ${fmt.format(gain)} meat/unit")
                     }
                 }
-                activity?.runOnUiThread { next(index + 1) }
+                activity?.runOnUiThread { scanHandler.postDelayed({ next(index + 1) }, 3000L) }
             }
         }
         next(0)
