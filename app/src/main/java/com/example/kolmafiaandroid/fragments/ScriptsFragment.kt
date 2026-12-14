@@ -197,7 +197,7 @@ class ScriptsFragment : FullScreenDialog() {
                     .getLong("script_last_run:" + ScriptFiles.relName(scriptsDir, it), 0L)
             }.thenBy { it.name.lowercase(Locale.ROOT) })
             section("RECOMMENDED SCRIPTS", "Browse") { addProjectDialog() }
-            row("project", KC.accent, "Community script catalog", "Farming, ascension and inventory tools · tap to install", true, { addProjectDialog() })
+            row("project", KC.accent, "Community script catalog", "Ascension and farming automation · tap to install", true, { addProjectDialog() })
             section("QUICK RUN", "Search") {
                 val input = EditText(ctx).apply { hint = "Script name"; setSingleLine() }
                 ScrollSafeDialogBuilder(ctx).setTitle("Find a script").setView(input)
@@ -693,7 +693,6 @@ class ScriptsFragment : FullScreenDialog() {
         }
         popular("garbo", "https://github.com/loathers/garbage-collector", "Meat farming; check required gear and configuration before running")
         popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs; configure before running")
-        popular("Philter", "https://github.com/Loathing-Associates-Scripting-Society/philter", "Inventory cleanup; review disposal rules before running")
         popular("zlib", "https://svn.code.sf.net/p/zlib/code", "A shared library many scripts need")
         ScrollSafeDialogBuilder(ctx).setTitle("Add a project").setView(ScrollView(ctx).apply { addView(box) })
             .setPositiveButton("Install") { _, _ ->
