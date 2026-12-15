@@ -227,7 +227,7 @@ class MaximizerFragment : FullScreenDialog() {
                     val list = (0 until a.length()).map { a.getString(it) }
                     if (list.isNotEmpty()) {
                         val was = expression()
-                        goals = (list.map { GearGoals.label(it) to it } + GearGoals.list).distinctBy { it.second.trim().lowercase() }
+                        goals = (list.map { GearGoals.label(it) to it } + GearGoals.list).distinctBy { it.first.trim().lowercase() }
                         if (customExpr.isEmpty()) goalIndex = goals.indexOfFirst { it.second == was }.coerceAtLeast(0)
                         goal.options = goalNames()
                         restoreGoal()
