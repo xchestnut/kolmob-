@@ -3,6 +3,9 @@ package com.example.kolmafiaandroid.tools
 /** What a person can ask the maximizer for, shared by the Gear page ("best gear for") and the Maximizer. */
 object GearGoals {
     val list: List<Pair<String, String>> = listOf(
+        "Underwater item drop" to "item, sea",
+        "Underwater meat drop" to "meat, sea",
+        "Rollover adventures" to "adv",
         "Item drop" to "item drop",
         "Meat drop" to "meat drop",
         "Main stat" to "mainstat",
@@ -32,8 +35,8 @@ object GearGoals {
         "da" to "Damage absorption", "dr" to "Damage reduction", "+combat -tie" to "More combats (+combat rate)",
         "-combat -tie" to "Fewer combats (-combat rate)", "initiative" to "Initiative", "exp" to "Stat gains (exp)",
         "meat drop" to "Meat drop", "item drop" to "Item drop", "2.0 meat, 1.0 item" to "Meat and items",
-        "item, sea" to "Item drop, underwater", "weapon dmg" to "Weapon damage", "ranged dmg" to "Ranged damage",
-        "elemental dmg" to "Elemental damage", "spell dmg" to "Spell damage", "adv" to "Adventures",
+        "item, sea" to "Underwater item drop", "weapon dmg" to "Weapon damage", "ranged dmg" to "Ranged damage",
+        "elemental dmg" to "Elemental damage", "spell dmg" to "Spell damage", "adv" to "Rollover adventures",
         "pvp fights" to "PvP fights", "hot res" to "Hot resistance", "cold res" to "Cold resistance",
         "spooky res" to "Spooky resistance", "stench res" to "Stench resistance", "sleaze res" to "Sleaze resistance",
         "all res" to "All resistances", "mp regen" to "MP regen", "+four songs" to "Four songs",
