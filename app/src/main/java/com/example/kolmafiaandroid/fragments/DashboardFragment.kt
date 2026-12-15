@@ -482,7 +482,7 @@ class DashboardFragment : Fragment() {
         val opts = slot.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
         val rows = mutableListOf<com.example.kolmafiaandroid.ui.PickRow>()
         if (current.isNotEmpty()) rows += com.example.kolmafiaandroid.ui.PickRow("Take it off", "Currently: $current", tag = "")
-        opts.filter { it.getString("name") != current }.sortedBy { it.getString("name").lowercase() }.forEach {
+        opts.filter { !it.getString("name").equals(current, true) }.groupBy { it.getString("name").trim().lowercase() }.values.map { group -> group.maxByOrNull { it.optInt("count") }!! }.sortedBy { it.getString("name").lowercase() }.forEach {
             val bits = mutableListOf<String>()
             if (it.optInt("count") > 1) bits += "×${it.optInt("count")}"
             if (it.optInt("power") > 0) bits += "power ${it.optInt("power")}"
