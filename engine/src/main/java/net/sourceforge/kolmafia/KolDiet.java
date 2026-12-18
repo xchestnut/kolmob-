@@ -3,6 +3,8 @@ package net.sourceforge.kolmafia;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import net.sourceforge.kolmafia.persistence.Consumable;
@@ -112,7 +114,9 @@ public final class KolDiet {
     long cost; // meat per unit (0 = already owned)
     int max; // units available
     boolean owned;
-    String source = "owned"; // owned | npc | mall | craft
+    String source = "owned"; // owned | npc | mall | craft | sword
+    List<String> prep = List.of();
+    Map<Integer, Integer> swordInputs = Map.of();
 
     Consumable k;
     double extra; // meat value on top of the adventures (spleen the item empties)
@@ -175,7 +179,7 @@ public final class KolDiet {
         }
       }
       // crafting: only what the owned ingredients can make right now
-      if (o.craft) {
+      if (o.craft && !isSwordDrink(k.name)) {
         Concoction conc = ConcoctionPool.get(k.itemId);
         if (conc != null
             && conc.creatable > 0
@@ -193,9 +197,148 @@ public final class KolDiet {
         }
       }
     }
+    if (o.craft && o.booze) addSwordCandidates(out, o, odeActive);
     // KoLmafia's daily, per-ascension and path limits
     out.removeIf(c -> (c.max = Math.min(c.max, usesLeft(c))) <= 0);
     return out;
+  }
+
+  // Each of these recipes returns the tiny plastic sword when the drink is consumed.
+  // A base cocktail takes one fruit; skewering takes another. Prepared ingredients
+  // can replace those two stages. Only the fruit and booze are consumed permanently.
+  private record SwordRecipe(String drink, String base, String fruit, String liquor, String skewer) {}
+
+  private static final List<SwordRecipe> SWORD_RECIPES = List.of(
+      new SwordRecipe("grogtini", "grog", "lime", "bottle of rum", "skewered lime"),
+      new SwordRecipe("bodyslam", "tequila with training wheels", "lime", "bottle of tequila", "skewered lime"),
+      new SwordRecipe("dirty martini", "dry martini", "jumbo olive", "bottle of gin", "skewered jumbo olive"),
+      new SwordRecipe("vesper", "dry vodka martini", "jumbo olive", "bottle of vodka", "skewered jumbo olive"),
+      new SwordRecipe("cherry bomb", "old-fashioned", "cherry", "bottle of whiskey", "skewered cherry"),
+      new SwordRecipe("sangria del diablo", "sangria", "cherry", "boxed wine", "skewered cherry"));
+
+  private static boolean isSwordDrink(String name) {
+    return SWORD_RECIPES.stream().anyMatch(r -> r.drink().equalsIgnoreCase(name));
+  }
+
+  /** A copyable stock ledger; a sword is a tool, not an ingredient that is spent. */
+  private static final class SwordStock {
+    final Map<Integer, Integer> remaining = new HashMap<>();
+    int turns;
+
+    SwordStock() {}
+    SwordStock(SwordStock old) {
+      remaining.putAll(old.remaining);
+      turns = old.turns;
+    }
+
+    int count(String name) {
+      return remaining.computeIfAbsent(id(name), InventoryManager::getCount);
+    }
+  }
+
+  private record SwordTrial(Cand cand, SwordStock stock) {}
+
+  private static final class SwordPrep {
+    final Options options;
+    final SwordStock stock;
+    final Map<Integer, Integer> used = new HashMap<>();
+    final List<String> commands = new ArrayList<>();
+    long meat;
+    final int availableTurns;
+    final long mpa;
+
+    SwordPrep(Options o, SwordStock existing) {
+      options = o;
+      stock = new SwordStock(existing);
+      // Deliberately don't promise limited free crafting turns to more than one recipe.
+      availableTurns = o.sim ? o.reserve : Math.min(o.reserve, KoLCharacter.getAdventuresLeft());
+      mpa = Math.max(1, o.mpa > 0 ? o.mpa : Preferences.getInteger("valueOfAdventure"));
+    }
+
+    boolean take(String name, boolean mayBuy) {
+      int item = id(name);
+      if (item <= 0 || options.blacklist.contains(name.toLowerCase())) return false;
+      int have = stock.count(name);
+      if (have > 0) {
+        stock.remaining.put(item, have - 1);
+        used.merge(item, 1, Integer::sum);
+        return true;
+      }
+      long price = mayBuy ? buyPrice(name, options) : -1;
+      if (price <= 0) return false;
+      meat += price;
+      commands.add("buy 1 " + name);
+      return true;
+    }
+
+    boolean create(String name) {
+      if (options.blacklist.contains(name.toLowerCase())) return false;
+      Concoction conc = ConcoctionPool.get(id(name));
+      if (conc == null || !ConcoctionDatabase.isPermittedMethod(conc)
+          || Preferences.getBoolean("unknownRecipe" + id(name))) return false;
+      int turns = ConcoctionDatabase.getAdventureUsage(ConcoctionDatabase.getMixingMethod(conc));
+      if (stock.turns + turns > availableTurns) return false;
+      stock.turns += turns;
+      commands.add("create 1 " + name);
+      return true;
+    }
+  }
+
+  private static SwordTrial swordTrial(SwordRecipe recipe, Options o, boolean odeActive,
+      SwordStock stock, boolean useBase) {
+    Cand c = make(recipe.drink(), odeActive, o);
+    if (c == null || usesLeft(c) < 1) return null;
+    SwordPrep p = new SwordPrep(o, stock);
+    // Buy a premixed base only if the corresponding shopping option is enabled.
+    // Never buy the sword or an already-skewered fruit as an ingredient.
+    if (useBase) {
+      if (!p.take(recipe.base(), true)) return null;
+    } else {
+      if (!p.take(recipe.liquor(), true) || !p.take(recipe.fruit(), true)
+          || !p.create(recipe.base())) return null;
+    }
+    if (!p.take(recipe.skewer(), false)) {
+      if (o.blacklist.contains("tiny plastic sword") || have("tiny plastic sword") == 0
+          || !p.take(recipe.fruit(), true) || !p.create(recipe.skewer())) return null;
+    }
+    if (!p.create(recipe.drink())) return null;
+    c.source = "sword";
+    c.cost = p.meat + (p.stock.turns - stock.turns) * p.mpa;
+    c.prep = List.copyOf(p.commands);
+    c.swordInputs = Map.copyOf(p.used);
+    c.max = 1;
+    return new SwordTrial(c, p.stock);
+  }
+
+  /**
+   * Allocate distinct ingredient sets, not one independent maximum for each drink.
+   * All six sword drinks compete for the same stock and crafting-turn budget. Every
+   * candidate is executable with its allocated inputs and the same reusable sword.
+   */
+  private static void addSwordCandidates(List<Cand> out, Options o, boolean odeActive) {
+    if (o.blacklist.contains("tiny plastic sword")) return;
+    if (have("tiny plastic sword") == 0 && SWORD_RECIPES.stream().noneMatch(r -> have(r.skewer()) > 0)) return;
+    SwordStock stock = new SwordStock();
+    double mpa = Math.max(1, o.mpa > 0 ? o.mpa : Preferences.getInteger("valueOfAdventure"));
+    boolean ode = odeActive || KoLCharacter.hasSkill("The Ode to Booze");
+    Map<Integer, Integer> allocated = new HashMap<>();
+    // Include enough for liver expanders and the nightcap; the organ solver sets the actual limit.
+    int limit = Math.min(20, (KoLCharacter.getLiverCapacity() + 12) / 6 + 1);
+    for (int i = 0; i < limit; i++) {
+      SwordTrial best = null;
+      for (SwordRecipe recipe : SWORD_RECIPES) {
+        for (boolean base : new boolean[]{true, false}) {
+          SwordTrial t = swordTrial(recipe, o, odeActive, stock, base);
+          if (t == null || allocated.getOrDefault(t.cand().itemId, 0) >= usesLeft(t.cand())) continue;
+          double value = t.cand().value(mpa, ode);
+          if (value > 0 && (best == null || value > best.cand().value(mpa, ode))) best = t;
+        }
+      }
+      if (best == null) break;
+      out.add(best.cand());
+      allocated.merge(best.cand().itemId, 1, Integer::sum);
+      stock = best.stock();
+    }
   }
 
   /** True if any ingredient of this item's recipe is blacklisted (so we do not craft with it). */
@@ -271,18 +414,75 @@ public final class KolDiet {
         + "if (t < need) abort(\"Ode to Booze has \" + t + \" of the \" + need + \" turns the booze needs; stopping before the booze.\");";
   }
 
-  /** Bounded knapsack for one organ. */
+  private static Map<Integer, Integer> swordReservations(Result booze, Cand night) {
+    Map<Integer, Integer> reserved = new HashMap<>();
+    for (Pick p : booze.picks) {
+      for (var e : p.c.swordInputs.entrySet()) reserved.merge(e.getKey(), e.getValue() * p.count, Integer::sum);
+    }
+    if (night != null) {
+      for (var e : night.swordInputs.entrySet()) reserved.merge(e.getKey(), e.getValue(), Integer::sum);
+    }
+    return reserved;
+  }
+
+  // A normal craft may use inputs reserved by a sword drink. Exclude that competing
+  // recipe rather than allow a second plan step to consume the same ingredient.
+  private static boolean sharesReserved(int item, Map<Integer, Integer> reserved, Set<Integer> seen) {
+    if (!seen.add(item)) return false;
+    for (AdventureResult ing : ConcoctionDatabase.getStandardIngredients(item)) {
+      if (reserved.containsKey(ing.getItemId()) || sharesReserved(ing.getItemId(), reserved, seen)) return true;
+    }
+    return false;
+  }
+
+  private static int available(Cand c, Map<Integer, Integer> reserved) {
+    if (reserved.isEmpty()) return c.max;
+    if (c.owned) return Math.max(0, c.max - reserved.getOrDefault(c.itemId, 0));
+    if (c.source.equals("craft") && sharesReserved(c.itemId, reserved, new HashSet<>())) return 0;
+    return c.max;
+  }
+
   private static Result solve(List<Cand> all, Organ organ, int cap, double mpa, boolean ode) {
+    return solve(all, organ, cap, mpa, ode, null);
+  }
+
+  /** Compare the normal plan with a sword plan whose consumed inputs are reserved. */
+  private static Result solve(List<Cand> all, Organ organ, int cap, double mpa, boolean ode, Cand night) {
+    if (organ != Organ.BOOZE) return solveRaw(all, organ, cap, mpa, ode, Map.of(), false);
+    Map<Integer, Integer> nightInputs = night == null ? Map.of() : night.swordInputs;
+    if (nightInputs.isEmpty() && all.stream().noneMatch(c -> c.source.equals("sword")))
+      return solveRaw(all, organ, cap, mpa, ode, Map.of(), false);
+    Result normal = solveRaw(all, organ, cap, mpa, ode, nightInputs, true);
+    Result proposed = solveRaw(all, organ, cap, mpa, ode, nightInputs, false);
+    List<Pick> swordPicks = proposed.picks.stream().filter(p -> p.c.source.equals("sword")).toList();
+    if (swordPicks.isEmpty()) return normal;
+    Map<Integer, Integer> reserved = swordReservations(proposed, night);
+    int room = cap;
+    for (Pick p : swordPicks) room -= p.c.size * p.count;
+    Result adjusted = solveRaw(all, organ, room, mpa, ode, reserved, true);
+    for (Pick p : swordPicks) {
+      adjusted.picks.add(p);
+      adjusted.value += p.c.value(mpa, ode) * p.count;
+      adjusted.adv += (p.c.adv + (ode ? p.c.odeBonus : 0)) * p.count;
+      adjusted.cost += p.c.cost * p.count;
+    }
+    return adjusted.value > normal.value ? adjusted : normal;
+  }
+
+  /** Bounded knapsack for one organ. */
+  private static Result solveRaw(List<Cand> all, Organ organ, int cap, double mpa, boolean ode,
+      Map<Integer, Integer> reserved, boolean noSword) {
     Result r = new Result();
     if (cap <= 0) return r;
     List<Cand> items = new ArrayList<>();
     for (Cand c : all) {
-      if (c.organ == organ && c.value(mpa, ode) > 0 && c.size <= cap) items.add(c);
+      if (c.organ == organ && (!noSword || !c.source.equals("sword"))
+          && c.value(mpa, ode) > 0 && c.size <= cap) items.add(c);
     }
     // expand to units
     List<Cand> units = new ArrayList<>();
     for (Cand c : items) {
-      int n = Math.min(c.max, cap / c.size);
+      int n = Math.min(available(c, reserved), cap / c.size);
       for (int i = 0; i < n; i++) units.add(c);
     }
     int n = units.size();
@@ -415,6 +615,7 @@ public final class KolDiet {
   private static void unitPrep(List<String> cmds, Cand c) {
     switch (c.source) {
       case "craft" -> cmds.add("create 1 " + c.name);
+      case "sword" -> cmds.addAll(c.prep);
       case "npc", "mall" -> cmds.add("buy 1 " + c.name);
       default -> {}
     }
@@ -515,31 +716,39 @@ public final class KolDiet {
     Result boozePlain = solve(all, Organ.BOOZE, caps[1], mpa, false);
     Result boozeOde = solve(all, Organ.BOOZE, caps[1], mpa, true);
     double odeGain = boozeOde.adv - boozePlain.adv;
-    boolean useOde = !odeActive && haveOde && odeGain >= 2;
+    boolean useOde = !odeActive && haveOde && (odeGain >= 2 || (o.nightcap && o.booze
+        && all.stream().anyMatch(c -> c.organ == Organ.BOOZE && c.odeHelps && (c.owned || c.source.equals("sword")))));
     Result booze = (useOde || odeActive) ? boozeOde : boozePlain;
     if (odeActive) odeGain = 0;
     boolean odeNow = useOde || odeActive;
 
     // Overdrink. Only ONE drink can carry you past the liver limit, and the liver resets to empty at rollover, so the
-    // overshoot costs nothing tomorrow; the only cost is that you cannot adventure again today. So for each owned booze N:
-    // plan the liver without one unit of N, then drink N last. Pick the N with the most total adventures that really does cross
-    // the limit. It only counts if it beats the plain plan.
+    // overshoot costs nothing tomorrow; the only cost is that you cannot adventure again today. Reserve one
+    // owned drink or a sword cocktail, including its ingredients, then compare the total net value.
     Cand night = null;
     int nightOver = 0;
     double nightNet = 0;
     if (o.nightcap && o.booze) {
-      double bestNet = booze.adv + 0.5;
+      double bestNet = booze.value + 0.5 * mpa;
+      double dayAdv = booze.adv;
       Result bestAlt = null;
       for (Cand n : all) {
-        if (n.organ != Organ.BOOZE || !n.owned || n.max < 1) continue;
+        if (n.organ != Organ.BOOZE || (!n.owned && !n.source.equals("sword")) || n.max < 1) continue;
         n.max--;
-        Result alt = solve(all, Organ.BOOZE, caps[1], mpa, odeNow);
+        Result alt = solve(all, Organ.BOOZE, caps[1], mpa, odeNow, n);
         n.max++;
+        // An owned nightcap may also be an ingredient of a sword cocktail.
+        if (n.owned) {
+          int reserved = swordReservations(alt, null).getOrDefault(n.itemId, 0);
+          int taken = 1;
+          for (Pick p : alt.picks) if (p.c == n) taken += p.count;
+          if (reserved + taken > have(n.name)) continue;
+        }
         int used = 0;
         for (Pick p : alt.picks) used += p.count * p.c.size;
         int over = n.size - (caps[1] - used);
         if (over <= 0) continue; // fits in the liver: the normal plan already covers it
-        double total = alt.adv + n.adv + (odeNow ? n.odeBonus : 0);
+        double total = alt.value + n.value(mpa, odeNow);
         if (total > bestNet) {
           bestNet = total;
           night = n;
@@ -548,10 +757,15 @@ public final class KolDiet {
         }
       }
       if (night != null) {
-        nightNet = bestNet - booze.adv;
+        nightNet = bestAlt.adv + night.adv + (odeNow ? night.odeBonus : 0) - dayAdv;
         booze = bestAlt;
       }
     }
+
+    Map<Integer, Integer> swordInputs = swordReservations(booze, night);
+    if (!swordInputs.isEmpty()) food = solveRaw(all, Organ.FOOD, caps[0], mpa, false, swordInputs, true);
+    if ((night != null && night.source.equals("sword")) || booze.picks.stream().anyMatch(p -> p.c.source.equals("sword")))
+      notes.add("Tiny plastic sword: cocktails are crafted and drunk one at a time, reusing the sword and reserving their other ingredients.");
 
     // Spleen emptied by the slider or pickle juice in the plan
     int cleanedByFood = 0, cleanedByBooze = 0;
@@ -559,7 +773,7 @@ public final class KolDiet {
       for (Pick p : food.picks) if (p.c.extra > 0) cleanedByFood += 5 * p.count;
       for (Pick p : booze.picks) if (p.c.extra > 0) cleanedByBooze += 5 * p.count;
     }
-    Result spleen = solve(all, Organ.SPLEEN, caps[2] + cleanedByFood + cleanedByBooze, mpa, false);
+    Result spleen = solveRaw(all, Organ.SPLEEN, caps[2] + cleanedByFood + cleanedByBooze, mpa, false, swordInputs, true);
 
     double extraAdv = 0;
 
@@ -628,7 +842,7 @@ public final class KolDiet {
     Unit shotUnit = null;
     // mime army shotglass: once a day, one size-1 drink does not count against the liver; KoLmafia uses it by itself
     if (o.booze && !Preferences.getBoolean("_mimeArmyShotglassUsed") && have("mime army shotglass") > 0) {
-      Cand shot = bestLeftover(all, booze, night, mpa, odeNow);
+      Cand shot = bestLeftover(all, booze, night, null, swordInputs, mpa, odeNow);
       if (shot != null) {
         Unit u = new Unit(shot);
         shotUnit = u;
@@ -738,7 +952,7 @@ public final class KolDiet {
       List<String> nightCmds = new ArrayList<>();
       var stooper = KoLCharacter.usableFamiliar(net.sourceforge.kolmafia.objectpool.FamiliarPool.STOOPER);
       if (stooper != null && KoLCharacter.getFamiliar() != stooper) {
-        Cand extra = bestLeftover(all, booze, night, mpa, odeNow);
+        Cand extra = bestLeftover(all, booze, night, shotUnit == null ? null : shotUnit.c, swordInputs, mpa, odeNow);
         if (extra != null) {
           nightCmds.add("familiar Stooper");
           List<String> c1 = new ArrayList<>();
@@ -752,6 +966,7 @@ public final class KolDiet {
       }
       for (Room rm : boozeCleaners) nightCmds.addAll(0, rm.commands());
       if (odeNow && haveOde && night.odeHelps) nightCmds.add(odeCommand(night.size));
+      unitPrep(nightCmds, night);
       nightCmds.add("drink 1 " + night.name);
       steps.add(new Step("night", "drink", night.name, nightCmds));
     }
@@ -819,6 +1034,8 @@ public final class KolDiet {
       sb.append(",\"nightcap\":{");
       put(sb, "name", night.name);
       put(sb, "size", night.size);
+      put(sb, "source", night.source);
+      put(sb, "unitCost", night.cost);
       put(sb, "adventures", round(night.adv + (odeNow ? night.odeBonus : 0)));
       put(sb, "overshoot", nightOver);
       put(sb, "netGain", round(nightNet));
@@ -847,13 +1064,14 @@ public final class KolDiet {
   }
 
   /** The best size-1 drink still available after the plan (and the overdrink) took theirs. */
-  private static Cand bestLeftover(List<Cand> all, Result booze, Cand night, double mpa, boolean ode) {
+  private static Cand bestLeftover(List<Cand> all, Result booze, Cand night, Cand alreadyExtra,
+      Map<Integer, Integer> reserved, double mpa, boolean ode) {
     Cand best = null;
     for (Cand c : all) {
       if (c.organ != Organ.BOOZE || c.size != 1) continue;
-      int taken = c == night ? 1 : 0;
+      int taken = (c == night ? 1 : 0) + (c == alreadyExtra ? 1 : 0);
       for (Pick p : booze.picks) if (p.c == c) taken += p.count;
-      if (c.max - taken < 1 || c.value(mpa, ode) <= 0) continue;
+      if (available(c, reserved) - taken < 1 || c.value(mpa, ode) <= 0) continue;
       if (best == null || c.value(mpa, ode) > best.value(mpa, ode)) best = c;
     }
     return best;
@@ -882,6 +1100,8 @@ public final class KolDiet {
     }
     if (have("mafia pinky ring") > 0 && !Preferences.getBoolean("autoPinkyRing"))
       out.add("You have a mafia pinky ring: turn on the KoLmafia setting autoPinkyRing so it is worn for wine (+12.5%)");
+    if (have("tiny plastic sword") > 0)
+      out.add("Tiny plastic sword: enable crafting to consider reusable sword cocktails, including the nightcap.");
     if (have("tuxedo shirt") > 0 && !Preferences.getBoolean("autoTuxedo"))
       out.add("You have a tuxedo shirt: turn on the KoLmafia setting autoTuxedo so it is worn for martinis (+2)");
     if (have("potion of the field gar") > 0 && !Preferences.getBoolean("autoGarish"))
@@ -890,7 +1110,13 @@ public final class KolDiet {
   }
 
   private static boolean items(StringBuilder sb, Result r, String organ, boolean first, boolean ode) {
+    Map<List<Object>, Pick> display = new java.util.LinkedHashMap<>();
     for (Pick p : r.picks) {
+      List<Object> key = List.of(p.c.itemId, p.c.source, p.c.cost, p.c.adv, p.c.odeBonus);
+      Pick row = display.computeIfAbsent(key, k -> { Pick entry = new Pick(); entry.c = p.c; return entry; });
+      row.count += p.count;
+    }
+    for (Pick p : display.values()) {
       if (!first) sb.append(',');
       first = false;
       sb.append('{');

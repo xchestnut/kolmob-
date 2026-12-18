@@ -60,7 +60,7 @@ class DietFragment : Fragment() {
         val owned = check("Items I already have", "owned", true)
         val npc = check("Buy from NPC shops", "npc", false)
         val mall = check("Shop the mall (not available in Hardcore or Ronin)", "mall", false)
-        val craft = check("Craft from what I have", "craft", false)
+        val craft = check("Craft from inventory (and buy sword-cocktail ingredients if shopping is enabled)", "craft", false)
 
         col.addView(label("Which organs to fill"))
         val food = check("Food", "food", true)
@@ -116,7 +116,7 @@ class DietFragment : Fragment() {
         if (o.optBoolean("simulated")) sb.append("(Preview only: pretending the day just started.)\n")
         if (o.optBoolean("mallBlocked")) sb.append("Mall shopping is not allowed on this character right now, so it was skipped.\n")
         if (items == null || items.length() == 0) {
-            sb.append("\nNothing worth eating or drinking with these settings.")
+            if (o.optJSONObject("nightcap") == null) sb.append("\nNothing worth eating or drinking with these settings.")
         } else {
             sb.append("\nAbout ${o.optDouble("totalAdventures")} adventures for ${o.optLong("totalCost")} meat.\n\n")
             if (o.optBoolean("useMilk")) sb.append("• Milk of magnesium first (+${o.optDouble("milkGain")} adventures)\n")
@@ -124,7 +124,7 @@ class DietFragment : Fragment() {
             for (i in 0 until items!!.length()) {
                 val it = items.getJSONObject(i)
                 val src = it.optString("source")
-                val tag = if (src == "owned") "" else " [$src]"
+                val tag = when (src) { "owned" -> ""; "sword" -> " [reuse tiny plastic sword]"; else -> " [$src]" }
                 sb.append("• ${it.optString("organ")}: ${it.optInt("count")} × ${it.optString("name")}$tag " +
                     "(${it.optDouble("adventuresEach")} adv each)\n")
             }
@@ -137,7 +137,11 @@ class DietFragment : Fragment() {
         val night = o.optJSONObject("nightcap")
         sb.append("\nYou have ${o.optInt("adventuresNow")} adventures; keep ${o.optInt("reserve")} in reserve. Drink once you are down to about that.")
         sb.append("\nEat next / Drink next do one item and re-plan. Hold the booze until adventures are nearly gone so better drops can replace it.")
-        if (night != null) sb.append("\nOverdrink last: ${night.optString("name")} (${night.optDouble("adventures")} adv, ${night.optInt("overshoot")} past the liver limit, ${night.optDouble("netGain")} adv more than stopping at the limit). Do this when you are done adventuring for the day.")
+        if (night != null) {
+            val source = if (night.optString("source") == "sword") " [reuse tiny plastic sword]" else ""
+            val cost = if (night.optLong("unitCost") > 0) ", ${night.optLong("unitCost")} meat-equivalent cost" else ""
+            sb.append("\nOverdrink last: ${night.optString("name")}$source (${night.optDouble("adventures")} adv, ${night.optInt("overshoot")} past the liver limit$cost, net adventure change ${night.optDouble("netGain")}). Do this when you are done adventuring for the day.")
+        }
         val tips = o.optJSONArray("tips")
         if (tips != null) for (i in 0 until tips.length()) sb.append("\n" + tips.getString(i))
 
