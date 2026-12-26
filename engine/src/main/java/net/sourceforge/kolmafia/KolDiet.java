@@ -12,6 +12,8 @@ import net.sourceforge.kolmafia.persistence.ConsumablesDatabase;
 import net.sourceforge.kolmafia.objectpool.Concoction;
 import net.sourceforge.kolmafia.objectpool.ConcoctionPool;
 import net.sourceforge.kolmafia.objectpool.ItemPool;
+import net.sourceforge.kolmafia.objectpool.EffectPool;
+import net.sourceforge.kolmafia.persistence.CandyDatabase;
 import net.sourceforge.kolmafia.persistence.ConcoctionDatabase;
 import net.sourceforge.kolmafia.KoLConstants.CraftingType;
 import net.sourceforge.kolmafia.persistence.ItemDatabase;
@@ -46,6 +48,10 @@ public final class KolDiet {
     boolean booze = true;
     boolean spleen = true;
     boolean sim = false; // pretend it is a fresh day: organs empty
+    String synthesis = "off"; // greed / collection; never enabled automatically
+    boolean synthesisReplace = false; // keep adventure-generating spleen by default
+    int synthesisTurns = 0; // 0 estimates today's playable turns (before nightcap)
+    long synthesisMaxPrice = 5000; // maximum total candy purchase price per cast
     final Set<String> blacklist = new HashSet<>();
 
     static Options parse(String spec) {
@@ -86,6 +92,16 @@ public final class KolDiet {
           case "booze" -> o.booze = b;
           case "spleen" -> o.spleen = b;
           case "sim" -> o.sim = b;
+          case "synthesis" -> {
+            if (v.equals("greed") || v.equals("collection")) o.synthesis = v;
+          }
+          case "synthesisReplace" -> o.synthesisReplace = b;
+          case "synthesisTurns" -> {
+            try { o.synthesisTurns = Math.max(0, Integer.parseInt(v)); } catch (NumberFormatException ignored) {}
+          }
+          case "synthesisMaxPrice" -> {
+            try { o.synthesisMaxPrice = Math.max(0, Math.min(Integer.MAX_VALUE, Long.parseLong(v))); } catch (NumberFormatException ignored) {}
+          }
           case "black" -> {
             for (String n : v.split("\\|")) if (!n.isBlank()) o.blacklist.add(n.trim().toLowerCase());
           }
@@ -548,6 +564,51 @@ public final class KolDiet {
     return -1;
   }
 
+  private static int spleenUsed(Result result) {
+    return result.picks.stream().mapToInt(p -> p.c.size * p.count).sum();
+  }
+
+  private static void protectIngredients(int item, Set<Integer> protectedIds, Set<Integer> visited) {
+    if (!visited.add(item)) return;
+    for (AdventureResult ing : ConcoctionDatabase.getStandardIngredients(item)) {
+      int id = ing.getItemId();
+      protectedIds.add(id);
+      protectIngredients(id, protectedIds, visited);
+    }
+  }
+
+  /** Keep every potential diet ingredient out of the candy pool, so a re-solve cannot double spend it. */
+  private static List<KolSynthesisDiet.Candy> synthesisSupplies(Options o, List<Cand> all) {
+    Set<Integer> protectedIds = new HashSet<>();
+    Set<Integer> visited = new HashSet<>();
+    for (Cand c : all) {
+      protectedIds.add(c.itemId);
+      protectedIds.addAll(c.swordInputs.keySet());
+      if (c.source.equals("craft")) protectIngredients(c.itemId, protectedIds, visited);
+    }
+    CandyDatabase.loadBlacklist();
+    List<KolSynthesisDiet.Candy> supplies = new ArrayList<>();
+    for (int candyId : CandyDatabase.candyForTier(3, 0)) {
+      String name = ItemDatabase.getItemName(candyId);
+      if (name == null || protectedIds.contains(candyId) || o.blacklist.contains(name.toLowerCase())) continue;
+      int n = o.owned ? InventoryManager.getCount(candyId) : 0;
+      long price = -1;
+      String source = "owned";
+      if (o.npc && NPCStoreDatabase.contains(candyId)) {
+        long npc = NPCStoreDatabase.availablePrice(candyId);
+        if (npc > 0) { price = npc; source = "npc"; }
+      }
+      if (o.mall && KoLCharacter.canInteract() && ItemDatabase.isTradeable(candyId)) {
+        long mall = MallPriceDatabase.getPrice(candyId);
+        if (mall > 0 && (price < 0 || mall < price)) { price = mall; source = "mall"; }
+      }
+      if (n > 0 || (price > 0 && price <= o.synthesisMaxPrice)) {
+        supplies.add(new KolSynthesisDiet.Candy(candyId, name, n, price, source));
+      }
+    }
+    return supplies;
+  }
+
   /** KoLmafia's daily, per-ascension and path limits for a consumable, leaving out the room left in the organ. */
   private static int usesLeft(Cand c) {
     int n =
@@ -773,7 +834,53 @@ public final class KolDiet {
       for (Pick p : food.picks) if (p.c.extra > 0) cleanedByFood += 5 * p.count;
       for (Pick p : booze.picks) if (p.c.extra > 0) cleanedByBooze += 5 * p.count;
     }
-    Result spleen = solveRaw(all, Organ.SPLEEN, caps[2] + cleanedByFood + cleanedByBooze, mpa, false, swordInputs, true);
+    int totalSpleenSpace = caps[2] + cleanedByFood + cleanedByBooze;
+    Result spleen = solveRaw(all, Organ.SPLEEN, totalSpleenSpace, mpa, false, swordInputs, true);
+
+    // Sweet Synthesis is a farming buff, not turn generation. The default is OFF.
+    // When requested, reserve only genuinely free initial spleen unless replacing adventure spleen was also enabled.
+    // Use initial room rather than optimistic cleaner space, so synthesis can safely run before food/drinks.
+    List<KolSynthesisDiet.Cast> synthesis = List.of();
+    int synthesisTarget = 0, synthesisExisting = 0;
+    long synthesisCost = 0;
+    double synthesisLostAdv = 0;
+    String synthesisName = o.synthesis.equals("greed") ? "Synthesis: Greed" : "Synthesis: Collection";
+    if (!o.synthesis.equals("off")) {
+      if (!o.spleen) {
+        notes.add("Sweet Synthesis skipped: spleen is disabled.");
+      } else if (!KoLCharacter.hasSkill("Sweet Synthesis")) {
+        notes.add("Sweet Synthesis skipped: the skill is not currently available.");
+      } else {
+        int effectId = o.synthesis.equals("greed") ? EffectPool.SYNTHESIS_GREED : EffectPool.SYNTHESIS_COLLECTION;
+        synthesisExisting = sim ? 0 : EffectPool.get(effectId).getCount(KoLConstants.activeEffects);
+        synthesisTarget = o.synthesisTurns > 0 ? o.synthesisTurns :
+            (int) Math.ceil(Math.max(0, KoLCharacter.getAdventuresLeft()) + food.adv + booze.adv + spleen.adv);
+        int n = KolSynthesisDiet.castsNeeded(synthesisTarget, synthesisExisting, spleenCap, spleenUsed(spleen), o.synthesisReplace);
+        long funds = Math.max(0, KoLCharacter.getAvailableMeat() - food.cost - booze.cost - spleen.cost
+            - roomsUsed.stream().mapToLong(Room::cost).sum());
+        synthesis = KolSynthesisDiet.choose(synthesisSupplies(o, all), effectId, n, o.synthesisMaxPrice, funds);
+        synthesisCost = synthesis.stream().mapToLong(KolSynthesisDiet.Cast::cost).sum();
+        if (!synthesis.isEmpty() && o.synthesisReplace) {
+          double before = spleen.adv;
+          spleen = solveRaw(all, Organ.SPLEEN, totalSpleenSpace - synthesis.size(), mpa, false, swordInputs, true);
+          synthesisLostAdv = Math.max(0, before - spleen.adv);
+        }
+        if (synthesis.isEmpty()) {
+          if (synthesisExisting >= synthesisTarget) {
+            notes.add(synthesisName + " already covers the target (" + synthesisExisting + " turns).");
+          } else if (n == 0) {
+            notes.add("Sweet Synthesis skipped: no unreserved initial spleen space. Adventure generation takes priority.");
+          } else {
+            notes.add("Sweet Synthesis skipped: no affordable unreserved candy pair from enabled sources.");
+          }
+        } else {
+          notes.add(synthesisName + ": " + synthesis.size() + " spleen, " + synthesis.size() * 30
+              + " extra buff turns, " + synthesisCost + " Meat in estimated candy purchases."
+              + (synthesisLostAdv > 0 ? " Replaces " + round(synthesisLostAdv) + " expected adventures." : " No planned adventure loss."));
+          if (synthesis.size() < n) notes.add("Sweet Synthesis: candy availability or price limit prevented full coverage.");
+        }
+      }
+    }
 
     double extraAdv = 0;
 
@@ -869,8 +976,11 @@ public final class KolDiet {
     // ---- steps, in order: spleen that fits now, food (with cleaners as the stomach fills), spleen freed by the slider,
     // then booze (Ode first, cleaners as the liver fills) and spleen freed by pickle juice, then the overdrink.
     List<Step> steps = new ArrayList<>();
+    for (KolSynthesisDiet.Cast cast : synthesis) {
+      steps.add(new Step("synthesis", "synthesize", synthesisName + ": " + cast.label(), List.of(cast.command())));
+    }
     List<Unit> spleenUnits = units(spleen);
-    int spleenRoom = spleenCap;
+    int spleenRoom = spleenCap - synthesis.size();
     List<Room> spleenCleaners = new ArrayList<>();
     for (Room rm : roomsUsed) if (rm.spleen() > 0) spleenCleaners.add(rm);
     java.util.Iterator<Unit> si = spleenUnits.iterator();
@@ -977,7 +1087,7 @@ public final class KolDiet {
     }
 
     double totalAdv = food.adv + booze.adv + spleen.adv + extraAdv;
-    long totalCost = food.cost + booze.cost + spleen.cost;
+    long totalCost = food.cost + booze.cost + spleen.cost + synthesisCost;
     for (Room rm : roomsUsed) totalCost += rm.cost();
 
     StringBuilder sb = new StringBuilder("{");
@@ -986,6 +1096,13 @@ public final class KolDiet {
     put(sb, "foodSpace", foodCap);
     put(sb, "boozeSpace", boozeCap);
     put(sb, "spleenSpace", spleenCap);
+    put(sb, "synthesisMode", o.synthesis);
+    put(sb, "synthesisCasts", synthesis.size());
+    put(sb, "synthesisTurns", synthesis.size() * 30);
+    put(sb, "synthesisExisting", synthesisExisting);
+    put(sb, "synthesisTarget", synthesisTarget);
+    put(sb, "synthesisCost", synthesisCost);
+    put(sb, "synthesisLostAdv", round(synthesisLostAdv));
     put(sb, "totalAdventures", round(totalAdv));
     put(sb, "totalCost", totalCost);
     put(sb, "haveOde", haveOde);
@@ -1151,3 +1268,4 @@ public final class KolDiet {
     return b.append('"').toString();
   }
 }
+

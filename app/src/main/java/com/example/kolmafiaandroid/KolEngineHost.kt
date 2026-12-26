@@ -267,9 +267,9 @@ object KolEngineHost {
     }
 
     /** Runs KoLmafia's maximizer without changing anything (see KolEngine.maximizer). Runs on the engine thread. */
-    fun maximizer(expression: String, scope: Int, maxPrice: Int, priceLevel: Int, filters: String, done: (String) -> Unit) {
+    fun maximizer(expression: String, scope: Int, maxPrice: Int, priceLevel: Int, filters: String, seaLocation: String = "", done: (String) -> Unit) {
         executor.execute {
-            done(try { KolEngine.maximizer(expression, scope, maxPrice, priceLevel, filters) } catch (t: Throwable) { "{\"ok\":false,\"error\":\"$t\"}" })
+            done(try { KolEngine.maximizer(expression, scope, maxPrice, priceLevel, filters, seaLocation) } catch (t: Throwable) { "{\"ok\":false,\"error\":\"$t\"}" })
         }
     }
 
@@ -587,3 +587,4 @@ object KolEngineHost {
         try { KolEngine.setPref(name, value) } catch (t: Throwable) { lines.tryEmit("ERROR: $t") }
     }
 }
+

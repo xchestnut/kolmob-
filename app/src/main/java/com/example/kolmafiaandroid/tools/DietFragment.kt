@@ -4,6 +4,10 @@ import android.app.AlertDialog
 import android.content.Context
 import android.text.InputType
 import android.widget.CheckBox
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.AdapterView
+import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -71,6 +75,42 @@ class DietFragment : Fragment() {
         val night = check("Overdrink: one big drink last for extra adventures (you cannot adventure again until rollover; the liver resets)", "night", true)
         val sim = check("Preview as if it were a fresh day (empty organs)", "sim", false)
 
+        col.addView(label("Sweet Synthesis (optional farming buff)"))
+        val synthesisModes = listOf("off", "greed", "collection")
+        val synthesis = Spinner(ctx).apply {
+            adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Off — prioritize adventures", "Greed (+300% Meat)", "Collection (+150% items)"))
+            setSelection(synthesisModes.indexOf(prefs.getString("diet_synthesis", "off") ?: "off").coerceAtLeast(0))
+        }
+        col.addView(synthesis)
+        val synthesisDetails = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val replace = CheckBox(ctx).apply {
+            text = "Allow replacing adventure-generating spleen with this buff"
+            // This is a deliberate choice each time the options dialog is opened.
+            isChecked = false
+        }
+        synthesisDetails.addView(replace)
+        synthesisDetails.addView(label("Target buff turns (0 = estimate today's playable adventures)"))
+        val synthesisTurns = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getString("diet_synthesisTurns", "0"))
+        }
+        synthesisDetails.addView(synthesisTurns)
+        synthesisDetails.addView(label("Maximum Meat for two candies per cast (0 = owned only)"))
+        val synthesisPrice = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getString("diet_synthesisMaxPrice", "5000"))
+        }
+        synthesisDetails.addView(synthesisPrice)
+        col.addView(synthesisDetails)
+        synthesisDetails.visibility = if (synthesis.selectedItemPosition > 0) View.VISIBLE else View.GONE
+        synthesis.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                synthesisDetails.visibility = if (position > 0) View.VISIBLE else View.GONE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         col.addView(label("Never use these, not even as a crafting ingredient (comma separated item names)"))
         val black = EditText(ctx).apply {
             hint = "e.g. Ye Olde Meade, stolen sushi"
@@ -89,11 +129,16 @@ class DietFragment : Fragment() {
                     .putBoolean("diet_mall", mall.isChecked).putBoolean("diet_craft", craft.isChecked)
                     .putBoolean("diet_food", food.isChecked).putBoolean("diet_booze", booze.isChecked)
                     .putBoolean("diet_spleen", spleen.isChecked).putBoolean("diet_night", night.isChecked).putBoolean("diet_cleaners", cleaners.isChecked).putBoolean("diet_expanders", expanders.isChecked)
-                    .putBoolean("diet_sim", sim.isChecked).apply()
+                    .putBoolean("diet_sim", sim.isChecked)
+                    .putString("diet_synthesis", synthesisModes.getOrElse(synthesis.selectedItemPosition) { "off" })
+                    .putString("diet_synthesisTurns", synthesisTurns.text.toString())
+                    .putString("diet_synthesisMaxPrice", synthesisPrice.text.toString()).apply()
                 fun b(v: Boolean) = if (v) "1" else "0"
                 val spec = "mpa=${mpa.text.toString().toLongOrNull() ?: 0};reserve=${reserve.text.toString().toIntOrNull() ?: 3};owned=${b(owned.isChecked)};npc=${b(npc.isChecked)};" +
                     "mall=${b(mall.isChecked)};craft=${b(craft.isChecked)};food=${b(food.isChecked)};booze=${b(booze.isChecked)};" +
-                    "spleen=${b(spleen.isChecked)};night=${b(night.isChecked)};cleaners=${b(cleaners.isChecked)};expanders=${b(expanders.isChecked)};sim=${b(sim.isChecked)}"
+                    "spleen=${b(spleen.isChecked)};night=${b(night.isChecked)};cleaners=${b(cleaners.isChecked)};expanders=${b(expanders.isChecked)};sim=${b(sim.isChecked)};" +
+                    "synthesis=${synthesisModes.getOrElse(synthesis.selectedItemPosition) { "off" }};synthesisReplace=${b(replace.isChecked)};" +
+                    "synthesisTurns=${synthesisTurns.text.toString().toIntOrNull() ?: 0};synthesisMaxPrice=${synthesisPrice.text.toString().toLongOrNull() ?: 5000}"
                 Toast.makeText(ctx, "Planning…", Toast.LENGTH_SHORT).show()
                 lastSpec = spec
                 KolEngineHost.dietPlan(spec) { json -> activity?.runOnUiThread { showPlan(json) } }
@@ -115,10 +160,10 @@ class DietFragment : Fragment() {
         sb.append("Room left: food ${o.optInt("foodSpace")}, booze ${o.optInt("boozeSpace")}, spleen ${o.optInt("spleenSpace")}\n")
         if (o.optBoolean("simulated")) sb.append("(Preview only: pretending the day just started.)\n")
         if (o.optBoolean("mallBlocked")) sb.append("Mall shopping is not allowed on this character right now, so it was skipped.\n")
+        sb.append("\nAbout ${o.optDouble("totalAdventures")} adventures for ${o.optLong("totalCost")} meat.\n\n")
         if (items == null || items.length() == 0) {
-            if (o.optJSONObject("nightcap") == null) sb.append("\nNothing worth eating or drinking with these settings.")
+            if (o.optJSONObject("nightcap") == null && o.optInt("synthesisCasts") == 0) sb.append("Nothing worth consuming with these settings.")
         } else {
-            sb.append("\nAbout ${o.optDouble("totalAdventures")} adventures for ${o.optLong("totalCost")} meat.\n\n")
             if (o.optBoolean("useMilk")) sb.append("• Milk of magnesium first (+${o.optDouble("milkGain")} adventures)\n")
             if (o.optBoolean("useOde")) sb.append("• Ode to Booze will be cast right before the booze (+${o.optDouble("odeGain")} adventures)\n")
             for (i in 0 until items!!.length()) {
@@ -177,12 +222,23 @@ class DietFragment : Fragment() {
             if (idx < 0) return null
             return mine[idx].label to mine.subList(0, idx + 1).flatMap { it.commands }
         }
+        val synthSteps = steps.filter { it.group == "synthesis" }
+        if (synthSteps.isNotEmpty()) {
+            col.addView(TextView(ctx).apply {
+                text = "Planned candies:\n" + synthSteps.groupingBy { it.label.substringAfter(": ", it.label) }
+                    .eachCount().entries.joinToString("\n") { "${it.value} × ${StringUtilities.getEntityDecode(it.key)}" }
+                textSize = 13f
+            })
+        }
         if (live) {
+            if (synthSteps.isNotEmpty()) {
+                btn("Apply Sweet Synthesis (${o.optInt("synthesisCasts")} casts, ${o.optInt("synthesisTurns")} turns)", synthSteps.flatMap { it.commands })
+            }
             next("food", "eat")?.let { btn("Eat next: ${it.first}", it.second) }
             next("spleen", "chew")?.let { btn("Chew next: ${it.first}", it.second) }
             next("booze", "drink")?.let { btn("Drink next: ${it.first}", it.second) }
-            val foodSpleen = steps.filter { it.group == "food" || it.group == "spleen" }.flatMap { it.commands }
-            if (foodSpleen.isNotEmpty()) btn("Run all food & spleen", foodSpleen)
+            val foodSpleen = steps.filter { it.group == "food" || it.group == "spleen" || it.group == "synthesis" }.flatMap { it.commands }
+            if (foodSpleen.isNotEmpty()) btn(if (synthSteps.isEmpty()) "Run all food & spleen" else "Run all food, spleen & synthesis", foodSpleen)
             val boozeAll = steps.filter { it.group == "booze" }.flatMap { it.commands }
             if (boozeAll.isNotEmpty()) btn("Drink all booze (up to the liver limit)", boozeAll)
             steps.firstOrNull { it.group == "night" }?.let { btn("Overdrink: ${it.label} (ends the day)", it.commands) }
@@ -215,3 +271,4 @@ class DietFragment : Fragment() {
         }
     }
 }
+

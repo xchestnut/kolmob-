@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -38,6 +39,16 @@ import org.json.JSONObject
  */
 class MaximizerFragment : FullScreenDialog() {
     private lateinit var goal: Dropdown
+    private lateinit var swimSwitch: CheckBox
+    private lateinit var seaOptions: LinearLayout
+    private lateinit var seaZoneGoal: Dropdown
+    private var seaZoneIndex = 0
+    private val seaZones = listOf("Automatic (current Sea zone / Briny Deeps)", "The Briny Deeps",
+        "The Brinier Deepers", "The Briniest Deepests", "An Octopus's Garden", "The Wreck of the Edgar Fitzsimmons",
+        "The Marinara Trench", "Anemone Mine", "The Dive Bar", "The Mer-Kin Outpost", "The Coral Corral",
+        "The Caliginous Abyss", "The Skate Park", "Madness Reef", "Mer-kin Elementary School",
+        "Mer-kin Library", "Mer-kin Gymnasium", "Mer-kin Colosseum", "Mer-kin Temple")
+    private lateinit var outfitSummary: TextView
     private lateinit var scopeGroup: MaterialButtonToggleGroup
     private lateinit var priceGroup: MaterialButtonToggleGroup
     private lateinit var maxPriceChip: Chip
@@ -65,6 +76,8 @@ class MaximizerFragment : FullScreenDialog() {
     private val filterOn = filters.associate { it.first to true }.toMutableMap()
 
     private var boosts: List<JSONObject> = emptyList()
+    private var latest: JSONObject? = null
+    private var gearReady = false
     private var busy = false
     private var rerun = false
     private var loading = true
@@ -85,6 +98,16 @@ class MaximizerFragment : FullScreenDialog() {
             if (pos == goals.size) askCustom() else { goalIndex = pos; customExpr = ""; goal.options = goalNames(); maximize() }
         }
         col.addView(goal)
+        seaOptions = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        seaZoneGoal = Dropdown(ctx, "Score for Sea zone", seaZones) { pos -> seaZoneIndex = pos; maximize() }
+        seaOptions.addView(seaZoneGoal)
+        swimSwitch = CheckBox(ctx).apply {
+            text = "Consider switching to an owned aquatic familiar"
+            isChecked = true
+            setOnCheckedChangeListener { _, _ -> maximize() }
+        }
+        seaOptions.addView(swimSwitch)
+        col.addView(seaOptions)
 
         col.addView(sectionLabel(ctx, "Gear from", 12))
         scopeGroup = toggleGroup(scopes) { scope = it; maximize() }
@@ -111,6 +134,8 @@ class MaximizerFragment : FullScreenDialog() {
         col.addView(heading)
         status = label(ctx, "Loading your maximizer settings…", 13f, KC.muted).apply { setPadding(0, dp(ctx, 2), 0, dp(ctx, 8)) }
         col.addView(status)
+        outfitSummary = label(ctx, "", 13f, KC.text).apply { setPadding(0, 0, 0, dp(ctx, 8)); visibility = View.GONE }
+        col.addView(outfitSummary)
         results = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         col.addView(results)
 
@@ -227,7 +252,8 @@ class MaximizerFragment : FullScreenDialog() {
                     val list = (0 until a.length()).map { a.getString(it) }
                     if (list.isNotEmpty()) {
                         val was = expression()
-                        goals = (list.map { GearGoals.label(it) to it } + GearGoals.list).distinctBy { it.first.trim().lowercase() }
+                        goals = (GearGoals.list + list.filterNot { GearGoals.isGenerated(it) }.map { GearGoals.label(it) to it })
+                            .distinctBy { it.first.trim().lowercase() }
                         if (customExpr.isEmpty()) goalIndex = goals.indexOfFirst { it.second == was }.coerceAtLeast(0)
                         goal.options = goalNames()
                         restoreGoal()
@@ -248,16 +274,25 @@ class MaximizerFragment : FullScreenDialog() {
     /** Runs the maximizer with the current options. A change made while it runs is picked up when it finishes. */
     private fun maximize(done: String? = null) {
         if (loading) return
+        seaOptions.visibility = if (GearGoals.isSea(expression())) View.VISIBLE else View.GONE
         if (busy) { rerun = true; return }
         val on = filters.map { it.first }.filter { filterOn[it] == true }
-        if (on.isEmpty()) { heading.text = ""; status.text = "Turn on at least one kind of suggestion under Look at."; results.removeAllViews(); return }
+        if (on.isEmpty()) {
+            heading.text = ""; status.text = "Turn on at least one kind of suggestion under Look at."
+            results.removeAllViews(); outfitSummary.visibility = View.GONE
+            boosts = emptyList(); latest = null; gearReady = false; wearAll.isEnabled = false; return
+        }
         busy = true; rerun = false
-        val expr = expression()
+        val expr = expression().let { if (GearGoals.isSea(it) && !swimSwitch.isChecked) "$it:keep" else it }
         heading.text = goalName()
+        outfitSummary.visibility = View.GONE
+        latest = null
+        gearReady = false
         status.text = done ?: "Maximizing…"; status.setTextColor(KC.muted)
         wearAll.isEnabled = false
         results.alpha = 0.4f
-        KolEngineHost.maximizer(expr, scope, maxPrice, priceLevel, on.joinToString(",")) { json ->
+        KolEngineHost.maximizer(expr, scope, maxPrice, priceLevel, on.joinToString(","),
+            if (GearGoals.isSea(expression()) && seaZoneIndex > 0) seaZones[seaZoneIndex] else "") { json ->
             activity?.runOnUiThread {
                 busy = false
                 if (!isAdded || view == null) return@runOnUiThread
@@ -272,20 +307,46 @@ class MaximizerFragment : FullScreenDialog() {
         results.removeAllViews()
         val o = try { JSONObject(json) } catch (_: Exception) { null }
         if (o == null || !o.optBoolean("ok")) {
-            status.text = "Couldn't maximize that: ${o?.optString("error") ?: json}"; status.setTextColor(KC.bad); boosts = emptyList(); return
+            status.text = "Couldn't maximize that: ${o?.optString("error") ?: json}"; status.setTextColor(KC.bad); boosts = emptyList(); latest = null; gearReady = false; return
         }
         val arr = o.optJSONArray("boosts")
         boosts = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
-        heading.text = "%s · score %.1f%s".format(goalName(), o.optDouble("score"), if (o.optBoolean("failed")) " (can't meet it)" else "")
+            .distinctBy { if (it.optString("cmd").isBlank()) it.optString("text") else it.optString("cmd") + "|" + it.optString("slot") }
+        latest = o
+        gearReady = o.optBoolean("gearReady")
+        val score = o.optDouble("score")
+        val current = o.optDouble("currentScore")
+        heading.text = goalName()
         val doable = boosts.filter { it.optString("cmd").isNotBlank() }
-        status.text = done?.let { "✓ $it" } ?: if (doable.isEmpty()) "You're already at the best you can do for this." else "Tap one to do it."
-        status.setTextColor(if (done != null) KC.accent else KC.muted)
+        val failed = o.optBoolean("failed")
+        status.text = when {
+            failed -> "No complete outfit meets the requirements. Change gear sources or the familiar option."
+            done != null -> "✓ $done"
+            doable.isEmpty() -> "No further suggestions with these settings."
+            else -> "Tap one suggestion or preview the complete outfit."
+        }
+        status.setTextColor(if (failed) KC.bad else if (done != null) KC.accent else KC.muted)
+        outfitSummary.text = buildString {
+            if (score.isFinite() && current.isFinite()) {
+                append("Current %.1f → Outfit %.1f (%+.1f)".format(current, score, score - current))
+            }
+            if (o.optBoolean("seaGoal")) {
+                val best = o.optJSONObject("bestOutfit")
+                if (isNotEmpty()) append("\n")
+                o.optString("scoredLocation").takeIf { it.isNotBlank() }?.let { append("Scored for $it\n") }
+                append("Underwater: player " + if (best?.optBoolean("playerUnderwater") == true) "✓" else "✗")
+                append("  •  familiar " + if (best?.optBoolean("familiarUnderwater") == true) "✓" else "✗")
+                best?.optString("familiar")?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+            }
+        }
+        outfitSummary.visibility = if (outfitSummary.text.isNotEmpty()) View.VISIBLE else View.GONE
         render()
     }
 
     private fun render() {
         val ctx = requireContext()
-        val keep = boosts.filter { it.optBoolean("equip") && it.optString("cmd").isBlank() }
+        val keep = boosts.filter { it.optBoolean("equip") && it.optString("cmd").isBlank() && it.optString("text").startsWith("keep ") }
+        val notices = boosts.filter { it.optString("cmd").isBlank() && it !in keep }
         val gear = boosts.filter { it.optBoolean("equip") && it.optString("cmd").isNotBlank() }
         val other = boosts.filter { !it.optBoolean("equip") && it.optString("cmd").isNotBlank() }
         if (gear.isNotEmpty()) { results.addView(sectionLabel(ctx, "Change gear", 4)); gear.forEach { results.addView(boostRow(it)) } }
@@ -294,7 +355,8 @@ class MaximizerFragment : FullScreenDialog() {
             val names = keep.joinToString(" · ") { it.optString("text").removePrefix("keep ").substringAfter(": ").trim() }
             results.addView(label(ctx, "Already the best: $names", 12f, KC.muted).apply { setPadding(dp(ctx, 4), dp(ctx, 12), dp(ctx, 4), dp(ctx, 8)) })
         }
-        wearAll.isEnabled = gear.isNotEmpty()
+        notices.forEach { results.addView(label(ctx, it.optString("text"), 12f, KC.muted)) }
+        wearAll.isEnabled = gearReady && gear.isNotEmpty()
     }
 
     private fun boostRow(b: JSONObject): View {
@@ -389,13 +451,25 @@ class MaximizerFragment : FullScreenDialog() {
             "$action: $title" + (if (detail.isNotBlank()) "\n$detail" else "") +
                 (if (gain.isFinite() && gain != 0.0) "\nGoal score change: %+.1f".format(gain) else "")
         }
+        val comparison = latest?.let { report ->
+            val before = report.optJSONObject("currentOutfit")?.optJSONObject("stats")
+            val after = report.optJSONObject("bestOutfit")?.optJSONObject("stats")
+            if (before == null || after == null) "" else buildString {
+                append("\n\nCurrent → Proposed outfit")
+                for (key in listOf("Muscle", "Mysticality", "Moxie", "HP", "MP", "Initiative %", "Weapon damage", "Weapon damage %", "Ranged damage", "Spell damage", "Spell damage %", "Damage absorption", "Damage reduction", "HP regen", "MP regen", "Item drop %", "Meat drop %", "Underwater combat rate")) {
+                    val a = before.optDouble(key); val b = after.optDouble(key)
+                    if (a.isFinite() && b.isFinite() && a != b) append("\n$key: %.1f → %.1f".format(a, b))
+                }
+                append("\n\nGoal weights: " + report.optString("expression"))
+            }
+        }.orEmpty()
         ScrollSafeDialogBuilder(requireContext()).setTitle("Outfit preview")
-            .setMessage(heading.text.toString() + "\n\n" + details)
+            .setMessage(heading.text.toString() + "\n" + outfitSummary.text + comparison + "\n\n" + details)
             .setPositiveButton("Close", null).show()
     }
 
     private fun wearAllGear() {
-        if (busy) return
+        if (busy || !gearReady) return
         val gear = boosts.filter { it.optBoolean("equip") && it.optString("cmd").isNotBlank() }
         val cmds = gear.map { it.optString("cmd") }
         val go = { apply("all-gear", true, "Wearing the best gear for ${goalName()}") }
@@ -421,7 +495,7 @@ class MaximizerFragment : FullScreenDialog() {
                 if (!isAdded || view == null) return@runOnUiThread
                 if (checkpoint) gearSaved = true
                 if (o?.optBoolean("ok") == true) maximize(done) // maximize again, as the desktop does
-                else { results.alpha = 1f; status.text = "Stopped: ${o?.optString("error") ?: json}"; status.setTextColor(KC.bad); wearAll.isEnabled = true }
+                else { results.alpha = 1f; status.text = "Stopped: ${o?.optString("error") ?: json}"; status.setTextColor(KC.bad); wearAll.isEnabled = gearReady }
             }
         }
     }
@@ -443,3 +517,4 @@ class MaximizerFragment : FullScreenDialog() {
         fun show(fm: FragmentManager) { MaximizerFragment().show(fm, "maximizer") }
     }
 }
+

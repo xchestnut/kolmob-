@@ -108,6 +108,7 @@ public final class KolEngine {
 
   /** The suggestions of the last maximizer run, in the order shown; indexes refer to this list. */
   private static java.util.List<net.sourceforge.kolmafia.maximizer.Boost> maximizerBoosts = java.util.List.of();
+  private static boolean maximizerGearReady = false;
 
   private static final String[] FILTER_NAMES = {"equip", "cast", "wish", "usable", "booze", "food", "spleen", "other"};
 
@@ -169,8 +170,37 @@ public final class KolEngine {
    * only, 2 all consumables; [filters] a comma list of FILTER_NAMES. The choices are saved like the desktop saves them.
    */
   public static synchronized String maximizer(String expression, int scope, int maxPrice, int priceLevel, String filters) {
+    return maximizer(expression, scope, maxPrice, priceLevel, filters, "");
+  }
+
+  public static synchronized String maximizer(String expression, int scope, int maxPrice, int priceLevel,
+      String filters, String seaLocation) {
+    String previousLocation = Modifiers.currentLocation;
+    String previousZone = Modifiers.currentZone;
+    double previousML = Modifiers.currentML;
+    boolean seaContext = false;
     try {
       KoLmafia.forceContinue();
+      maximizerBoosts = java.util.List.of();
+      maximizerGearReady = false;
+      String resolved = KolGearGoals.resolve(expression);
+      seaContext = KolGearGoals.isSea(expression);
+      String scoredLocation = "";
+      if (seaContext) {
+        String zone = seaLocation == null ? "" : seaLocation.trim();
+        if (zone.isBlank()) {
+          zone = expression.contains("gladiator") ? "Mer-kin Colosseum"
+              : expression.contains("scholar") ? "Mer-kin Library"
+              : net.sourceforge.kolmafia.persistence.AdventureDatabase.isUnderwater(previousLocation)
+                  ? previousLocation : "The Briny Deeps";
+        }
+        var location = net.sourceforge.kolmafia.persistence.AdventureDatabase.getAdventure(zone);
+        if (location == null || !net.sourceforge.kolmafia.persistence.AdventureDatabase.isUnderwater(location.getAdventureName())) {
+          return "{\"ok\":false,\"error\":\"Choose a valid underwater location.\"}";
+        }
+        Modifiers.setLocation(location);
+        scoredLocation = location.getAdventureName();
+      }
       java.util.Set<String> wanted = java.util.Set.of(filters.split(","));
       java.util.EnumSet<KoLConstants.filterType> f = java.util.EnumSet.noneOf(KoLConstants.filterType.class);
       for (KoLConstants.filterType t : KoLConstants.filterType.values()) {
@@ -182,7 +212,7 @@ public final class KolEngine {
       Preferences.setInteger("maximizerMaxPrice", maxPrice);
       Preferences.setString("maximizerLastFilters", filters);
 
-      net.sourceforge.kolmafia.maximizer.Maximizer.setExpression(expression);
+      net.sourceforge.kolmafia.maximizer.Maximizer.setExpression(resolved);
       net.sourceforge.kolmafia.maximizer.Maximizer.maximize(
           net.sourceforge.kolmafia.maximizer.EquipScope.byIndex(scope),
           maxPrice,
@@ -196,9 +226,20 @@ public final class KolEngine {
         return "{\"ok\":false,\"error\":" + quote(why == null || why.isBlank() ? "Could not understand: " + expression : why) + "}";
       }
       maximizerBoosts = new java.util.ArrayList<>(net.sourceforge.kolmafia.maximizer.Maximizer.boosts);
+      boolean withGear = f.contains(KoLConstants.filterType.EQUIP);
+      var current = net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.current();
+      var best = withGear ? net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.best() : current;
+      maximizerGearReady = withGear && !best.failed();
       StringBuilder sb = new StringBuilder("{\"ok\":true");
-      sb.append(",\"score\":").append(eval.getScore(KoLCharacter.getCurrentModifiers()));
-      sb.append(",\"failed\":").append(eval.failed);
+      sb.append(",\"score\":").append(best.score());
+      sb.append(",\"currentScore\":").append(current.score());
+      sb.append(",\"failed\":").append(best.failed());
+      sb.append(",\"gearReady\":").append(maximizerGearReady);
+      sb.append(",\"seaGoal\":").append(KolGearGoals.isSea(expression) || resolved.matches("(?i).*\\bsea\\b.*"));
+      sb.append(",\"expression\":").append(quote(resolved));
+      sb.append(",\"scoredLocation\":").append(quote(scoredLocation));
+      sb.append(",\"currentOutfit\":"); appendMaximizerOutfit(sb, current);
+      sb.append(",\"bestOutfit\":"); appendMaximizerOutfit(sb, best);
       sb.append(",\"boosts\":[");
       for (int i = 0; i < maximizerBoosts.size(); i++) {
         var b = maximizerBoosts.get(i);
@@ -212,8 +253,33 @@ public final class KolEngine {
       }
       return sb.append("]}").toString();
     } catch (Throwable t) {
+      maximizerBoosts = java.util.List.of();
+      maximizerGearReady = false;
       return "{\"ok\":false,\"error\":" + quote(String.valueOf(t)) + "}";
+    } finally {
+      if (seaContext) {
+        // Scoring at a Sea location is speculative; do not change the player's adventure target.
+        Modifiers.currentLocation = previousLocation;
+        Modifiers.currentZone = previousZone;
+        Modifiers.currentML = previousML;
+        KoLCharacter.recalculateAdjustments();
+      }
     }
+  }
+
+  private static void appendMaximizerOutfit(StringBuilder sb,
+      net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.Outfit outfit) {
+    sb.append("{\"playerUnderwater\":").append(outfit.playerUnderwater())
+        .append(",\"familiarUnderwater\":").append(outfit.familiarUnderwater())
+        .append(",\"familiar\":").append(quote(outfit.familiar()))
+        .append(",\"stats\":{");
+    boolean first = true;
+    for (var entry : outfit.stats().entrySet()) {
+      if (!first) sb.append(',');
+      first = false;
+      sb.append(quote(entry.getKey())).append(':').append(entry.getValue());
+    }
+    sb.append("}}");
   }
 
   /**
@@ -225,8 +291,11 @@ public final class KolEngine {
   public static synchronized String maximizerApply(String indexes, boolean checkpoint) {
     try {
       KoLmafia.forceContinue();
-      if (checkpoint) KoLmafiaCLI.DEFAULT_SHELL.executeLine("checkpoint");
       boolean equipOnly = indexes.equals("all-gear");
+      if (equipOnly && !maximizerGearReady) {
+        return "{\"ok\":false,\"did\":0,\"error\":\"The last outfit did not meet all requirements. Maximize again first.\"}";
+      }
+      if (checkpoint) KoLmafiaCLI.DEFAULT_SHELL.executeLine("checkpoint");
       java.util.List<net.sourceforge.kolmafia.maximizer.Boost> todo = new java.util.ArrayList<>();
       if (equipOnly) todo.addAll(maximizerBoosts);
       else for (int i : parseIndexes(indexes)) todo.add(maximizerBoosts.get(i));
@@ -268,6 +337,7 @@ public final class KolEngine {
     // The desktop shell clears the error/abort state before every typed line; without this, one failed command
     // makes executeLine skip every later command silently.
     KoLmafia.forceContinue();
+    if (commandLine.startsWith("kolmob-synthesis ")) return KolSynthesisDiet.execute(commandLine);
     KoLmafiaCLI.DEFAULT_SHELL.executeLine(commandLine);
     return KoLmafia.permitsContinue();
   }

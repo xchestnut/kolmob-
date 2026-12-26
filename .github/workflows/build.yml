@@ -37,8 +37,8 @@ jobs:
           git -C "$RUNNER_TEMP/kolmafia" checkout "$SHA"
           tools/sync-upstream.sh "$RUNNER_TEMP/kolmafia"
 
-      - name: Sword diet regression tests
-        run: ./gradlew -PcoreTests :core-tests:test --tests net.sourceforge.kolmafia.KolmobSwordDietTest --stacktrace
+      - name: Gear and diet regression tests
+        run: ./gradlew -PcoreTests :core-tests:test --tests net.sourceforge.kolmafia.KolmobSwordDietTest --tests net.sourceforge.kolmafia.KolmobGearGoalsTest --tests net.sourceforge.kolmafia.KolmobSynthesisDietTest --stacktrace
 
       # A release tag builds the release APK below, which compiles the same code: no separate debug build.
       - name: Debug APK
@@ -87,3 +87,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --generate-notes \
             --title "Kolmob $GITHUB_REF_NAME" \
             "$apk"
+
