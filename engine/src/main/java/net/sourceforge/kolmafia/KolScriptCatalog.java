@@ -21,6 +21,10 @@ public final class KolScriptCatalog {
     }
   }
 
+  private static final Entry APRON = new Entry("c2t_apron", "Autoscend apron helper",
+      "C2Talon/c2t_apron", "master", "c2t_apron.ash", "Required Autoscend library.");
+  private static final Entry MEGG = new Entry("c2t_megg", "Autoscend mimic egg helper",
+      "C2Talon/c2t_megg", "master", "c2t_megg.ash", "Required Autoscend library.");
   private static final Entry ASCEND = new Entry("autoscend", "Ascension — Autoscend",
       "loathers/autoscend", "", "autoscend.ash", "Full ascension automation; configure before running.");
   private static final Entry AUTOKOL = new Entry("autokol", "AutoKol (Sea dependency)",
@@ -54,7 +58,11 @@ public final class KolScriptCatalog {
 
   static List<Entry> installOrder(Entry e) {
     // AutoKol imports autoscend but does not declare it in dependencies.txt. Install in dependency order.
-    return e.id().equals("autosea") ? List.of(ASCEND, AUTOKOL, SEA) : List.of(e);
+    return switch (e.id()) {
+      case "autosea" -> List.of(APRON, MEGG, ASCEND, AUTOKOL, SEA);
+      case "autoscend" -> List.of(APRON, MEGG, ASCEND);
+      default -> List.of(e);
+    };
   }
 
   private static Path scripts() { return KoLConstants.SCRIPT_LOCATION.toPath(); }
@@ -124,7 +132,15 @@ public final class KolScriptCatalog {
     try {
       Preferences.setBoolean("gitInstallDependencies", true);
       for (Entry p : installOrder(e)) if (!installOne(p, repair)) return false;
-      if (e.id().equals("autosea") && !prepareSea()) return false;
+      if (e.id().equals("autosea")) {
+        if (!prepareSea()) return false;
+        Path entry = scripts().resolve(e.path());
+        String diagnostics = KolEngine.checkAsh(entry.toAbsolutePath().toString(), read(entry));
+        if (diagnostics.contains("\tERROR\t")) {
+          RequestLogger.printLine(diagnostics);
+          return fail("AutoSea imports did not validate. Review the log before running.");
+        }
+      }
       RequestLogger.printLine(e.title() + " entry point is available. Review settings before running.");
       return true;
     } catch (IOException | RuntimeException ex) {
@@ -153,7 +169,9 @@ public final class KolScriptCatalog {
   public static boolean prepareSea() {
     Path upgrade = scripts().resolve(AUTOKOL.path());
     Path consume = scripts().resolve("autoscend/auto_consume.ash");
-    if (!Files.isRegularFile(upgrade) || !Files.isRegularFile(consume)) {
+    if (!Files.isRegularFile(upgrade) || !Files.isRegularFile(consume)
+        || !Files.isRegularFile(scripts().resolve(APRON.path()))
+        || !Files.isRegularFile(scripts().resolve(MEGG.path()))) {
       return fail("AutoSea needs AutoKol and Autoscend. Open Scripts > The Sea > Install / repair.");
     }
     try {

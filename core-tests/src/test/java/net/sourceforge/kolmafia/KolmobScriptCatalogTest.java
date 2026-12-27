@@ -19,7 +19,7 @@ public class KolmobScriptCatalogTest {
     assertEquals("delve.js", KolScriptCatalog.find("delve").path());
     assertEquals("garbage-collector/garbo.js", KolScriptCatalog.find("garbo").path());
     assertEquals("release", KolScriptCatalog.find("garbo").branch());
-    assertEquals(java.util.List.of("autoscend", "autokol", "autosea"),
+    assertEquals(java.util.List.of("c2t_apron", "c2t_megg", "autoscend", "autokol", "autosea"),
         KolScriptCatalog.installOrder(KolScriptCatalog.find("autosea")).stream().map(KolScriptCatalog.Entry::id).toList());
     assertTrue(KolScriptCatalog.seaInvocation("call autosea.ash farm 20"));
     assertTrue(KolScriptCatalog.seaInvocation("autosea status"));

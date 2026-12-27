@@ -50,6 +50,8 @@ jobs:
             cp -R "$tmp/$sub/." core-tests/root/scripts/
             rm -rf "$tmp"
           }
+          fetch_scripts C2Talon/c2t_apron 819cb85d55e1846d710a86320d85fafbd371b6c2 kolmafia/scripts
+          fetch_scripts C2Talon/c2t_megg 7b59be574dce7ed69f9939f6a755748f36f223d3 kolmafia/scripts
           fetch_scripts loathers/autoscend 4ab529d119c2c3fe5b96d45d4cbb2f51f53d90ef RELEASE/scripts
           fetch_scripts grimwiz/autokol 00edc6119e944aa4c98df13a575941e28942d2f2 scripts
           fetch_scripts grimwiz/autosea 90f631eae05ba248aa0c33f0fd7dd0c894c8890e scripts
