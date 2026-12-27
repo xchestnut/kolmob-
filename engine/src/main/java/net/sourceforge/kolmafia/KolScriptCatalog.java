@@ -88,7 +88,7 @@ public final class KolScriptCatalog {
     if (found.size() > 1) return fail("Multiple copies of " + e.title() + " are installed. Resolve them in Projects first.");
     if (!found.isEmpty()) {
       var p = found.get(0);
-      if (!p.scope.equals("global") && !KolProjects.norm(p.owner).equals(KolProjects.norm(KolCharacter.getUserName()))) {
+      if (!p.scope.equals("global") && !KolProjects.norm(p.owner).equals(KolProjects.norm(KoLCharacter.getUserName()))) {
         return fail(e.title() + " belongs to another account. Use Projects to change its scope first.");
       }
       var json = JSON.parseObject(read(p.path.resolve(".kolmob-git.json")));
