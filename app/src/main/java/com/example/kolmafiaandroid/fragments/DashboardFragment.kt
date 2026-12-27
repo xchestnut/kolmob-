@@ -1,6 +1,8 @@
 package com.example.kolmafiaandroid.fragments
 
 import com.example.kolmafiaandroid.ui.KC
+import com.example.kolmafiaandroid.ui.Dropdown
+import com.example.kolmafiaandroid.tools.GearGoals
 
 import android.app.AlertDialog
 import android.content.Context
@@ -55,6 +57,8 @@ class DashboardFragment : Fragment() {
     private val tabNames = listOf("Overview", "Gear", "Skills", "Appetite", "Items")
 
     private var gearGoal = 0
+    private var gearOptimizing = false
+    private var gearResult = ""
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val ctx = requireContext()
@@ -168,10 +172,22 @@ class DashboardFragment : Fragment() {
     }
 
     /** Run a KoLmafia command, then redraw with the new state. */
-    /** Remembers what you wear now (for Undo), then lets KoLmafia's maximizer put on the best gear you own for the goal. */
+    /** Quick optimizer stays on the Gear tab, using owned equipment and a checkpoint. */
     private fun equipBest(name: String, expr: String) {
-        KolEngineHost.execute("checkpoint") {
-            activity?.runOnUiThread { if (isAdded) actReport("maximize $expr", "Now wearing the best for: $name") }
+        if (gearOptimizing || KolEngineHost.running.value) {
+            android.widget.Toast.makeText(requireContext(), "Finish the current task first", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        gearOptimizing = true
+        gearResult = "Finding best owned gear…"
+        renderBody()
+        KolEngineHost.execute("kolmob-gear-wear $expr") {
+            val ok = KolEngineHost.lastOk
+            activity?.runOnUiThread {
+                gearOptimizing = false
+                gearResult = if (ok) "Equipped: $name" else "No complete outfit or an equip step failed. See Console or Full maximizer."
+                if (isAdded && view != null) refresh()
+            }
         }
     }
 
@@ -320,9 +336,28 @@ class DashboardFragment : Fragment() {
     private fun gearTab(o: JSONObject) {
         val ctx = requireContext()
         val best = card(ctx, body, "Equipment optimizer")
-        best.addView(row(ctx, "Maximize equipment", "Choose a goal, preview changes, then equip or undo", {
-            com.example.kolmafiaandroid.tools.MaximizerFragment.show(requireActivity().supportFragmentManager)
-        }, green))
+        val goals = GearGoals.list
+        gearGoal = gearGoal.coerceIn(0, goals.lastIndex)
+        best.addView(Dropdown(ctx, "Best gear for", goals.map { it.first }, selected = gearGoal) { index ->
+            gearGoal = index
+            gearResult = ""
+        }.apply { isEnabled = !gearOptimizing })
+        val buttons = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(com.google.android.material.button.MaterialButton(ctx).apply {
+            text = "Equip best"; isAllCaps = false; isEnabled = !gearOptimizing
+            setOnClickListener { val chosen = goals[gearGoal]; equipBest(chosen.first, chosen.second) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 8) })
+        buttons.addView(com.google.android.material.button.MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Undo gear"; isAllCaps = false; isEnabled = !gearOptimizing
+            setOnClickListener {
+                if (!KolEngineHost.running.value) {
+                    gearResult = ""
+                    actReport("outfit checkpoint", "Restored previous gear")
+                } else android.widget.Toast.makeText(ctx, "Finish the current task first", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        best.addView(buttons)
+        best.addView(label(ctx, gearResult.ifBlank { "Owned equipment only. No mall purchases." }, 12f, muted))
         val eqCard = card(ctx, body, "Equipment")
         eqCard.addView(label(ctx, "Tap to change • Hold to inspect", 12f, muted))
         val eq = o.optJSONArray("equipment") ?: JSONArray()
@@ -643,3 +678,4 @@ class DashboardFragment : Fragment() {
         }
     }
 }
+

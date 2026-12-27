@@ -382,7 +382,7 @@ public final class KolDiet {
       c.size = k.getFullness();
     } else if (k.getRawInebriety() != null && k.getInebriety() > 0) {
       c.organ = Organ.BOOZE;
-      c.size = k.getInebriety();
+      c.size = KoLCharacter.applyInebrietyModifiers(k);
     } else if (k.getRawSpleenHit() != null && k.getSpleenHit() > 0) {
       c.organ = Organ.SPLEEN;
       c.size = k.getSpleenHit();
@@ -789,7 +789,7 @@ public final class KolDiet {
     Cand night = null;
     int nightOver = 0;
     double nightNet = 0;
-    if (o.nightcap && o.booze) {
+    if (o.nightcap && o.booze && (sim || !KoLCharacter.isFallingDown())) {
       double bestNet = booze.value + 0.5 * mpa;
       double dayAdv = booze.adv;
       Result bestAlt = null;
@@ -948,7 +948,7 @@ public final class KolDiet {
     List<Unit> boozeUnits = units(booze);
     Unit shotUnit = null;
     // mime army shotglass: once a day, one size-1 drink does not count against the liver; KoLmafia uses it by itself
-    if (o.booze && !Preferences.getBoolean("_mimeArmyShotglassUsed") && have("mime army shotglass") > 0) {
+    if (o.booze && boozeCap > 0 && !Preferences.getBoolean("_mimeArmyShotglassUsed") && have("mime army shotglass") > 0) {
       Cand shot = bestLeftover(all, booze, night, null, swordInputs, mpa, odeNow);
       if (shot != null) {
         Unit u = new Unit(shot);
@@ -1030,10 +1030,10 @@ public final class KolDiet {
       if (rm.booze() > 0 && !rm.cleaner()) {
         steps.add(new Step("booze", "setup", rm.name(), rm.commands()));
         boozeRoom += rm.booze();
-      } else if (rm.booze() > 0 && rm.food() == 0) {
-        boozeCleaners.add(rm);
       } else if (rm.booze() > 0) {
-        boozeRoom += rm.booze(); // a stomach-and-liver cleaner, used with the food above
+        // Food and booze buttons are separate runs, each followed by a re-plan. A dual-organ
+        // cleaner cannot be assumed to have run just because the food group contains it.
+        boozeCleaners.add(rm);
       }
     }
     // Each drink uses up as many Ode turns as its drunkenness, so cast until the whole planned booze is covered.
@@ -1068,7 +1068,7 @@ public final class KolDiet {
           List<String> c1 = new ArrayList<>();
           unitPrep(c1, extra);
           nightCmds.addAll(c1);
-          nightCmds.add("drink 1 " + extra.name);
+          nightCmds.add("kolmob-diet-drink " + extra.itemId);
           double a = extra.adv + (odeNow ? extra.odeBonus : 0);
           nightNet += a;
           notes.add("Stooper: switch to it at the end of the day for one more " + extra.name + " (+" + round(a) + " adventures)");
@@ -1077,7 +1077,7 @@ public final class KolDiet {
       for (Room rm : boozeCleaners) nightCmds.addAll(0, rm.commands());
       if (odeNow && haveOde && night.odeHelps) nightCmds.add(odeCommand(night.size));
       unitPrep(nightCmds, night);
-      nightCmds.add("drink 1 " + night.name);
+      nightCmds.add("kolmob-diet-nightcap " + night.itemId);
       steps.add(new Step("night", "drink", night.name, nightCmds));
     }
 
@@ -1196,10 +1196,73 @@ public final class KolDiet {
 
   private static Step unitStep(String group, String verb, Unit u) {
     List<String> cmds = new ArrayList<>();
+    if (verb.equals("drink")) cmds.add("kolmob-diet-check " + u.c.itemId);
     unitPrep(cmds, u.c);
     cmds.addAll(u.before);
-    cmds.add(verb + " 1 " + u.c.name);
+    // Never send a normal diet drink to Mafia's permissive drink command; its UI warning
+    // is optional and maximumUses can deliberately allow one over-limit drink.
+    cmds.add(verb.equals("drink") ? "kolmob-diet-drink " + u.c.itemId : verb + " 1 " + u.c.name);
     return new Step(group, verb, u.c.name, cmds);
+  }
+
+  /** Live capacity, including path modifiers and the current familiar; never count a guessed free shot. */
+  static boolean drinkFits(int itemId, boolean nightcap) {
+    int size = ConsumablesDatabase.getInebriety(itemId);
+    int room = KoLCharacter.getLiverCapacity() - KoLCharacter.getInebriety();
+    if (!KoLCharacter.canDrink() || size <= 0 || room < 0) return false;
+    return nightcap ? size > room : size <= room;
+  }
+
+  private static boolean drinkError(String message) {
+    KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR, message);
+    return false;
+  }
+
+  /** The diet planner alone uses these strict commands. Manual CLI drinks and scripts are unchanged. */
+  public static boolean executeDrink(String command) {
+    String[] args = command.trim().split("\\s+");
+    if (args.length != 2) return drinkError("Invalid diet drink command.");
+    int itemId;
+    try { itemId = Integer.parseInt(args[1]); }
+    catch (NumberFormatException ex) { return drinkError("Unknown diet drink."); }
+    String name = ItemDatabase.getItemName(itemId);
+    if (name == null || ConsumablesDatabase.getInebriety(itemId) <= 0)
+      return drinkError("Unknown inebriety cost; refusing to drink.");
+    boolean preflight = args[0].equals("kolmob-diet-check");
+    boolean nightcap = args[0].equals("kolmob-diet-nightcap");
+    if (!preflight && !nightcap && !args[0].equals("kolmob-diet-drink"))
+      return drinkError("Invalid diet drink mode.");
+
+    // Refresh live status at the point of consumption, after helpers, crafting or familiar switches.
+    // Preflight avoids buying/crafting a drink that is already known not to fit.
+    if (!preflight) net.sourceforge.kolmafia.request.ApiRequest.updateStatus(true);
+    if (!KoLmafia.permitsContinue()) return false;
+    KoLCharacter.recalculateAdjustments();
+    int size = ConsumablesDatabase.getInebriety(itemId);
+    int room = KoLCharacter.getLiverCapacity() - KoLCharacter.getInebriety();
+    if (!drinkFits(itemId, nightcap)) {
+      return drinkError((nightcap ? "Nightcap no longer matches current liver room. Re-plan first. "
+          : "Diet stopped before overdrinking. ") + name + " needs " + size
+          + " liver; " + Math.max(0, room) + " left.");
+    }
+    if (net.sourceforge.kolmafia.request.DrinkItemRequest.maximumUses(itemId, name, size, true) < 1)
+      return drinkError("Cannot drink " + name + " under the current daily or path limits.");
+    if (preflight) return true;
+    if (InventoryManager.getCount(itemId) < 1)
+      return drinkError("Diet stopped: " + name + " is not in inventory.");
+
+    // Single unit only. Native consumption updates the actual drunkenness and daily counters.
+    int beforeDrunk = KoLCharacter.getInebriety();
+    int beforeItems = InventoryManager.getCount(itemId);
+    int beforeAdventures = KoLCharacter.getAdventuresLeft();
+    RequestThread.postRequest(new net.sourceforge.kolmafia.request.DrinkItemRequest(ItemPool.get(itemId, 1)));
+    if (!KoLmafia.permitsContinue()) return false;
+    if (!nightcap && KoLCharacter.isFallingDown())
+      return drinkError("Unexpected liver change after " + name + "; stopped immediately.");
+    if (beforeDrunk == KoLCharacter.getInebriety() && beforeItems == InventoryManager.getCount(itemId)
+        && beforeAdventures == KoLCharacter.getAdventuresLeft())
+      return drinkError("Drink did not register; stopping and re-planning.");
+    return true;
   }
 
   /** Things worth having, and KoLmafia settings that put on gear or get effects for better food and drink. */

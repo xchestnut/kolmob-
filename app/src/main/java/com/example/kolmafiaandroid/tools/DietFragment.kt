@@ -204,14 +204,22 @@ class DietFragment : Fragment() {
         // KoLmafia item names keep HTML entities (bu&ntilde;uelos Jaliscos): show them decoded
         col.addView(TextView(ctx).apply { text = StringUtilities.getEntityDecode(sb.toString()); textSize = 14f })
         lateinit var dlg: androidx.appcompat.app.AlertDialog
-        fun btn(text: String, run: List<String>) {
+        fun btn(text: String, run: List<String>, nightcap: Boolean = false) {
             col.addView(android.widget.Button(ctx).apply {
                 this.text = StringUtilities.getEntityDecode(text)
                 setOnClickListener {
-                    dlg.dismiss()
-                    Toast.makeText(ctx, "Running. See the Console tab.", Toast.LENGTH_SHORT).show()
-                    // KoLmafia's drink asks "Are you sure you want to overdrink?" itself when a drink goes past the limit
-                    runAll(run, 0) { lastSpec?.let { s -> KolEngineHost.dietPlan(s) { j -> activity?.runOnUiThread { showPlan(j) } } } }
+                    fun start() {
+                        dlg.dismiss()
+                        Toast.makeText(ctx, "Running. See the Console tab.", Toast.LENGTH_SHORT).show()
+                        runAll(run, 0) { lastSpec?.let { s -> KolEngineHost.dietPlan(s) { j -> activity?.runOnUiThread { showPlan(j) } } } }
+                    }
+                    if (KolEngineHost.running.value) {
+                        Toast.makeText(ctx, "Finish the current script first.", Toast.LENGTH_SHORT).show()
+                    } else if (nightcap) {
+                        com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(ctx).setTitle("Overdrink and end the day?")
+                            .setMessage("This is the ONLY diet action allowed to exceed your liver limit. You will not be able to adventure normally until rollover. Continue?")
+                            .setPositiveButton("Overdrink") { _, _ -> start() }.setNegativeButton("Cancel", null).show()
+                    } else start()
                 }
             })
         }
@@ -240,8 +248,8 @@ class DietFragment : Fragment() {
             val foodSpleen = steps.filter { it.group == "food" || it.group == "spleen" || it.group == "synthesis" }.flatMap { it.commands }
             if (foodSpleen.isNotEmpty()) btn(if (synthSteps.isEmpty()) "Run all food & spleen" else "Run all food, spleen & synthesis", foodSpleen)
             val boozeAll = steps.filter { it.group == "booze" }.flatMap { it.commands }
-            if (boozeAll.isNotEmpty()) btn("Drink all booze (up to the liver limit)", boozeAll)
-            steps.firstOrNull { it.group == "night" }?.let { btn("Overdrink: ${it.label} (ends the day)", it.commands) }
+            if (boozeAll.isNotEmpty()) btn("Drink all booze (stop at liver limit)", boozeAll)
+            steps.firstOrNull { it.group == "night" }?.let { btn("Overdrink: ${it.label} (ends the day)", it.commands, nightcap = true) }
         }
         col.addView(android.widget.Button(ctx).apply { text = "Change options"; setOnClickListener { dlg.dismiss(); showOptions() } })
         dlg = com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder(ctx).setTitle("Diet plan").setView(ScrollView(ctx).apply { addView(col) })

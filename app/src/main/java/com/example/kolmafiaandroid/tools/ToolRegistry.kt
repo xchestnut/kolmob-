@@ -192,8 +192,8 @@ object ToolRegistry {
         ))
         add(Tool(
             id = "maximizer",
-            title = "Maximizer",
-            subtitle = "Best gear and boosts for any goal",
+            title = "Full maximizer",
+            subtitle = "Advanced goal weights, gear sources, previews and boosts",
             open = { fm -> MaximizerFragment.show(fm) },
             group = "Info and scripts"
         ))

@@ -306,6 +306,31 @@ public final class KolEngine {
     }
   }
 
+  /** Quick on-hand outfit: use the same context-aware engine and apply atomically on the engine thread. */
+  private static boolean wearBestGear(String expression) {
+    String[] keys = {"maximizerEquipmentScope", "maximizerUseScope", "maximizerPriceLevel",
+        "maximizerMaxPrice", "maximizerLastFilters"};
+    java.util.Map<String, String> previous = new java.util.HashMap<>();
+    for (String key : keys) previous.put(key, Preferences.getString(key));
+    try {
+      var plan = com.alibaba.fastjson2.JSON.parseObject(maximizer(expression, 0, 0, 0, "equip"));
+      if (!plan.getBooleanValue("ok") || !plan.getBooleanValue("gearReady")) {
+        KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR,
+            plan.getString("error") == null ? "No usable complete outfit found. Try Full maximizer." : plan.getString("error"));
+        return false;
+      }
+      var applied = com.alibaba.fastjson2.JSON.parseObject(maximizerApply("all-gear", true));
+      if (!applied.getBooleanValue("ok")) {
+        KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR, "Gear changes stopped: " + applied.getString("error"));
+        return false;
+      }
+      RequestLogger.printLine("Equipped best owned outfit. " + plan.getString("scoredLocation") + ".");
+      return true;
+    } finally {
+      for (var entry : previous.entrySet()) Preferences.setString(entry.getKey(), entry.getValue());
+    }
+  }
+
   /** Runs one CLI command line (e.g. {@code ash print("hi");}) and blocks until it finishes. */
   /** Runs one command line; false if it ended in an error or abort. */
   public static boolean execute(String commandLine) {
@@ -313,6 +338,8 @@ public final class KolEngine {
     // makes executeLine skip every later command silently.
     KoLmafia.forceContinue();
     if (commandLine.startsWith("kolmob-synthesis ")) return KolSynthesisDiet.execute(commandLine);
+    if (commandLine.startsWith("kolmob-diet-")) return KolDiet.executeDrink(commandLine);
+    if (commandLine.startsWith("kolmob-gear-wear ")) return wearBestGear(commandLine.substring("kolmob-gear-wear ".length()).trim());
     if (commandLine.startsWith("kolmob-script-install ") || commandLine.startsWith("kolmob-script-repair ")) {
       String[] args = commandLine.trim().split("\\s+");
       if (args.length != 2) return false;
