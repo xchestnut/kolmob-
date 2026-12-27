@@ -1,7 +1,12 @@
 package net.sourceforge.kolmafia;
 
 import static org.junit.jupiter.api.Assertions.*;
+import net.sourceforge.kolmafia.equipment.Slot;
 import net.sourceforge.kolmafia.maximizer.Evaluator;
+import net.sourceforge.kolmafia.maximizer.Maximizer;
+import net.sourceforge.kolmafia.maximizer.MaximizerSpeculation;
+import net.sourceforge.kolmafia.objectpool.ItemPool;
+import net.sourceforge.kolmafia.persistence.ItemDatabase;
 import net.sourceforge.kolmafia.modifiers.BooleanModifier;
 import net.sourceforge.kolmafia.modifiers.DoubleModifier;
 import net.sourceforge.kolmafia.persistence.AdventureDatabase;
@@ -121,6 +126,52 @@ public class KolmobGearGoalsTest {
     assertThrows(IllegalArgumentException.class,
         () -> KolGearGoals.scoringContext(goal, KolGearGoals.expression(goal, 0), "not a real location"));
     assertEquals("", Modifiers.currentLocation);
+  }
+
+  @Test
+  void landCombatOutfitCannotSelectOrKeepSeaBacks() {
+    var oldEval = Maximizer.eval;
+    Modifiers.setLocation(AdventureDatabase.getAdventure("The Briny Deeps"));
+    try {
+      for (String key : new String[]{"combat", "melee", "spell", "ranged", "survival", "quest"}) {
+        String goal = "kolmob:" + key;
+        for (int prime = 0; prime < 3; prime++) {
+          String expr = KolGearGoals.expression(goal, prime);
+          try (var scoring = KolGearGoals.scoringContext(goal, expr, "")) {
+            KoLmafia.forceContinue();
+            Maximizer.eval = new Evaluator(expr);
+            assertTrue(KoLmafia.permitsContinue(), expr);
+            for (String name : new String[]{"sea mantle", "sea cape", "sea shawl"}) {
+              var candidate = new MaximizerSpeculation();
+              candidate.equip(Slot.CONTAINER, ItemPool.get(ItemDatabase.getItemId(name), 1));
+              candidate.getScore();
+              assertTrue(candidate.failed, "Native outfit constraints must forbid " + name + " for " + key);
+            }
+          }
+        }
+      }
+      // A normal back item remains eligible. Custom/raw maximizer expressions and noncombat
+      // presets are not modified; players can still choose the Sea gear manually.
+      String goal = "kolmob:combat";
+      String expr = KolGearGoals.expression(goal, 0);
+      try (var scoring = KolGearGoals.scoringContext(goal, expr, "")) {
+        Maximizer.eval = new Evaluator(expr);
+        var landOutfit = new MaximizerSpeculation();
+        landOutfit.equip(Slot.CONTAINER, ItemPool.get(ItemDatabase.getItemId("little deuce cape"), 1));
+        landOutfit.getScore();
+        assertFalse(landOutfit.failed);
+      }
+      assertFalse(KolGearGoals.expression("kolmob:sea-combat", 0).contains("-equip"));
+      assertFalse(KolGearGoals.expression("kolmob:sea-spell", 1).contains("-equip"));
+      assertTrue(KolGearGoals.landCombatGoal("kolmob:combat:keep"));
+      assertEquals("item", KolGearGoals.expression("kolmob:item", 0));
+      assertEquals("weapon damage, equip sea mantle",
+          KolGearGoals.expression("weapon damage, equip sea mantle", 0));
+    } finally {
+      Maximizer.eval = oldEval;
+      Modifiers.setLocation(null);
+      KoLCharacter.recalculateAdjustments();
+    }
   }
 
   @Test

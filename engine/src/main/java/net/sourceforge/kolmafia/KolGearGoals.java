@@ -1,5 +1,6 @@
 package net.sourceforge.kolmafia;
 
+import java.util.List;
 import java.util.Locale;
 import net.sourceforge.kolmafia.persistence.AdventureDatabase;
 
@@ -18,6 +19,25 @@ public final class KolGearGoals {
           + "0.6 sleaze spell damage, 0.6 spooky spell damage, 0.6 stench spell damage, 1 spell crit, -2 mana cost";
   private static final String RANGED =
       "0.8 moxie, 1.4 ranged damage, 0.7 elemental damage, 1 crit, -1 fumble";
+
+  // The Sea's class-specific backs have incidental land stats, but their signature combat
+  // benefits are underwater-only. Land combat presets reserve these pieces for Sea builds.
+  // This is intentionally not a ban on all items with an incidental underwater bonus.
+  private static final List<String> SEA_COMBAT_BACKS = List.of("sea mantle", "sea cape", "sea shawl");
+
+  public static boolean landCombatGoal(String goal) {
+    if (goal == null || !goal.startsWith("kolmob:")) return false;
+    String key = goal.substring(7).toLowerCase(Locale.ROOT);
+    if (key.endsWith(":keep")) key = key.substring(0, key.length() - 5);
+    return switch (key) {
+      case "combat", "melee", "spell", "ranged", "survival", "quest" -> true;
+      default -> false;
+    };
+  }
+
+  public static boolean excludedLandCombatBack(String item) {
+    return item != null && SEA_COMBAT_BACKS.contains(item.toLowerCase(Locale.ROOT));
+  }
 
   /** Pure translation, also exercised against the pinned upstream parser in regression tests. */
   public static String expression(String goal, int primeIndex) {
@@ -47,7 +67,13 @@ public final class KolGearGoals {
       case "scholar" -> DEFENSE + ", " + SPELL + ", outfit \"Mer-kin Scholar's Vestments\"";
       default -> throw new IllegalArgumentException("Unknown KoLmob gear goal: " + goal);
     };
-    return sea ? expr + ", sea" : expr;
+    if (sea) return expr + ", sea";
+    if (landCombatGoal(goal)) {
+      // Native hard exclusions apply to the real equipment search AND already worn gear,
+      // rather than just reducing the score of an underwater item to its land stats.
+      for (String back : SEA_COMBAT_BACKS) expr += ", -equip \"" + back + "\"";
+    }
+    return expr;
   }
 
   public static boolean isSea(String goal) {

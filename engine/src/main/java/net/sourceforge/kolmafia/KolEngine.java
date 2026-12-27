@@ -324,6 +324,16 @@ public final class KolEngine {
         KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR, "Gear changes stopped: " + applied.getString("error"));
         return false;
       }
+      // Do not report success if the server did not actually replace a prohibited Sea back.
+      if (KolGearGoals.landCombatGoal(expression)) {
+        var back = net.sourceforge.kolmafia.session.EquipmentManager.getEquipment(
+            net.sourceforge.kolmafia.equipment.Slot.CONTAINER);
+        if (back != null && KolGearGoals.excludedLandCombatBack(back.getName())) {
+          KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR,
+              "Land combat outfit incomplete: " + back.getName() + " is still equipped. Refresh equipment and try again.");
+          return false;
+        }
+      }
       RequestLogger.printLine("Equipped best owned outfit. " + plan.getString("scoredLocation") + ".");
       return true;
     } finally {
