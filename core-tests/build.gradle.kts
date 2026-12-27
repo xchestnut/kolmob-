@@ -45,6 +45,7 @@ tasks.test {
     jvmArgs("-XX:+EnableDynamicAgentLoading")
     testLogging.showStandardStreams = false
     testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED, org.gradle.api.tasks.testing.logging.TestLogEvent.SKIPPED)
     }
     maxHeapSize = "2g"
@@ -52,3 +53,4 @@ tasks.test {
 
 // Kolmob's own engine tests (tracked in git), built on upstream's test helpers. Upstream's own tests are not copied
 // here: they run upstream. tools/sync-core-tests.py copies the helpers unchanged.
+
