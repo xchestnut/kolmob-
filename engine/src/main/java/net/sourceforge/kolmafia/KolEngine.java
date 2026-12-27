@@ -175,32 +175,13 @@ public final class KolEngine {
 
   public static synchronized String maximizer(String expression, int scope, int maxPrice, int priceLevel,
       String filters, String seaLocation) {
-    String previousLocation = Modifiers.currentLocation;
-    String previousZone = Modifiers.currentZone;
-    double previousML = Modifiers.currentML;
-    boolean seaContext = false;
+    KolGearGoals.ScoringContext scoring = null;
     try {
       KoLmafia.forceContinue();
       maximizerBoosts = java.util.List.of();
       maximizerGearReady = false;
       String resolved = KolGearGoals.resolve(expression);
-      seaContext = KolGearGoals.isSea(expression);
-      String scoredLocation = "";
-      if (seaContext) {
-        String zone = seaLocation == null ? "" : seaLocation.trim();
-        if (zone.isBlank()) {
-          zone = expression.contains("gladiator") ? "Mer-kin Colosseum"
-              : expression.contains("scholar") ? "Mer-kin Library"
-              : net.sourceforge.kolmafia.persistence.AdventureDatabase.isUnderwater(previousLocation)
-                  ? previousLocation : "The Briny Deeps";
-        }
-        var location = net.sourceforge.kolmafia.persistence.AdventureDatabase.getAdventure(zone);
-        if (location == null || !net.sourceforge.kolmafia.persistence.AdventureDatabase.isUnderwater(location.getAdventureName())) {
-          return "{\"ok\":false,\"error\":\"Choose a valid underwater location.\"}";
-        }
-        Modifiers.setLocation(location);
-        scoredLocation = location.getAdventureName();
-      }
+      scoring = KolGearGoals.scoringContext(expression, resolved, seaLocation);
       java.util.Set<String> wanted = java.util.Set.of(filters.split(","));
       java.util.EnumSet<KoLConstants.filterType> f = java.util.EnumSet.noneOf(KoLConstants.filterType.class);
       for (KoLConstants.filterType t : KoLConstants.filterType.values()) {
@@ -235,9 +216,9 @@ public final class KolEngine {
       sb.append(",\"currentScore\":").append(current.score());
       sb.append(",\"failed\":").append(best.failed());
       sb.append(",\"gearReady\":").append(maximizerGearReady);
-      sb.append(",\"seaGoal\":").append(KolGearGoals.isSea(expression) || resolved.matches("(?i).*\\bsea\\b.*"));
+      sb.append(",\"seaGoal\":").append(scoring.sea());
       sb.append(",\"expression\":").append(quote(resolved));
-      sb.append(",\"scoredLocation\":").append(quote(scoredLocation));
+      sb.append(",\"scoredLocation\":").append(quote(scoring.label()));
       sb.append(",\"currentOutfit\":"); appendMaximizerOutfit(sb, current);
       sb.append(",\"bestOutfit\":"); appendMaximizerOutfit(sb, best);
       sb.append(",\"boosts\":[");
@@ -257,13 +238,7 @@ public final class KolEngine {
       maximizerGearReady = false;
       return "{\"ok\":false,\"error\":" + quote(String.valueOf(t)) + "}";
     } finally {
-      if (seaContext) {
-        // Scoring at a Sea location is speculative; do not change the player's adventure target.
-        Modifiers.currentLocation = previousLocation;
-        Modifiers.currentZone = previousZone;
-        Modifiers.currentML = previousML;
-        KoLCharacter.recalculateAdjustments();
-      }
+      if (scoring != null) scoring.close();
     }
   }
 

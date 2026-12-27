@@ -1,7 +1,7 @@
 package net.sourceforge.kolmafia;
 
 import java.util.Locale;
-import net.sourceforge.kolmafia.FamiliarData;
+import net.sourceforge.kolmafia.persistence.AdventureDatabase;
 
 /** App-specific weighted combat goals, translated to native KoLmafia maximizer syntax. */
 public final class KolGearGoals {
@@ -52,6 +52,68 @@ public final class KolGearGoals {
 
   public static boolean isSea(String goal) {
     return goal != null && goal.startsWith("kolmob:sea-");
+  }
+
+  /** Recognize the native sea directive, not item names such as "sea mantle". */
+  public static boolean seaScoring(String goal, String resolved) {
+    if (isSea(goal)) return true;
+    if (resolved == null) return false;
+    // Split only on commas outside quoted operands. Match the entire native sea term.
+    for (String term : resolved.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)")) {
+      if (term.trim().matches("(?i)[+-]?\\s*(?:[0-9]*\\.?[0-9]+)?\\s*sea")) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Scoped location for the app's maximizer. Generic goals must never inherit a Sea location.
+   * Keep a known land location (for valid land-specific equipment); otherwise use Mafia's
+   * neutral environment. Explicit Sea goals use real underwater adventure data.
+   */
+  public static final class ScoringContext implements AutoCloseable {
+    private final String oldLocation = Modifiers.currentLocation;
+    private final String oldZone = Modifiers.currentZone;
+    private final double oldML = Modifiers.currentML;
+    private final boolean sea;
+    private final String label;
+
+    private ScoringContext(String goal, String resolved, String seaLocation) {
+      this.sea = seaScoring(goal, resolved);
+      if (sea) {
+        String zone = seaLocation == null ? "" : seaLocation.trim();
+        if (zone.isBlank()) {
+          zone = goal != null && goal.contains("gladiator") ? "Mer-kin Colosseum"
+              : goal != null && goal.contains("scholar") ? "Mer-kin Library"
+              : AdventureDatabase.isUnderwater(oldLocation) ? oldLocation : "The Briny Deeps";
+        }
+        var location = AdventureDatabase.getAdventure(zone);
+        if (location == null || !AdventureDatabase.isUnderwater(location.getAdventureName()))
+          throw new IllegalArgumentException("Choose a valid underwater location.");
+        Modifiers.setLocation(location);
+        label = location.getAdventureName();
+      } else if (oldLocation == null || oldLocation.isBlank() || AdventureDatabase.isUnderwater(oldLocation)) {
+        // In particular, this zeros expressions such as [150*env(underwater)] in sea mantle.
+        Modifiers.setLocation(null);
+        label = "General land (no underwater bonuses)";
+      } else {
+        label = oldLocation;
+      }
+    }
+
+    public boolean sea() { return sea; }
+    public String label() { return label; }
+
+    @Override public void close() {
+      // Do not change nextAdventure, selectedLocation, or where the character adventures.
+      Modifiers.currentLocation = oldLocation;
+      Modifiers.currentZone = oldZone;
+      Modifiers.currentML = oldML;
+      KoLCharacter.recalculateAdjustments();
+    }
+  }
+
+  public static ScoringContext scoringContext(String goal, String resolved, String seaLocation) {
+    return new ScoringContext(goal, resolved, seaLocation);
   }
 
   public static String resolve(String goal) {

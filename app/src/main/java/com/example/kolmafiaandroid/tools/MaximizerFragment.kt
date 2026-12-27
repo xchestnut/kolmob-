@@ -330,10 +330,13 @@ class MaximizerFragment : FullScreenDialog() {
             if (score.isFinite() && current.isFinite()) {
                 append("Current %.1f → Outfit %.1f (%+.1f)".format(current, score, score - current))
             }
+            o.optString("scoredLocation").takeIf { it.isNotBlank() }?.let {
+                if (isNotEmpty()) append("\n")
+                append("Scored for $it")
+            }
             if (o.optBoolean("seaGoal")) {
                 val best = o.optJSONObject("bestOutfit")
                 if (isNotEmpty()) append("\n")
-                o.optString("scoredLocation").takeIf { it.isNotBlank() }?.let { append("Scored for $it\n") }
                 append("Underwater: player " + if (best?.optBoolean("playerUnderwater") == true) "✓" else "✗")
                 append("  •  familiar " + if (best?.optBoolean("familiarUnderwater") == true) "✓" else "✗")
                 best?.optString("familiar")?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
