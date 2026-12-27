@@ -31,6 +31,10 @@ public final class KolScriptCatalog {
       "grimwiz/autokol", "", "autokol/autokol_upgrade.ash", "Shared Sea automation library.");
   private static final Entry SEA = new Entry("autosea", "The Sea — AutoSea",
       "grimwiz/autosea", "", "autosea.ash", "Sea Monkees, seahorse, Deepcity routes and pearl farming; level 11+.");
+  private static final Entry GAIN = new Entry("gain", "Buffs — Gain", "Ezandora/Gain", "", "gain.ash",
+      "Find efficient ways to obtain effects; review the price before buying.");
+  private static final Entry PIRATE = new Entry("piraterealm", "PirateRealm — sailing and FunPoints",
+      "Ezandora/PirateRealm", "", "PirateRealm.ash", "Automate a voyage, Key Key or requested islands. Unlock access and islands first.");
   private static final List<Entry> ENTRIES = List.of(
       ASCEND,
       new Entry("bountiful", "Bounties — Bountiful", "loathers/bountiful", "", "bountiful.ash",
@@ -40,8 +44,8 @@ public final class KolScriptCatalog {
           "Automate to floor 500 for a telescope upgrade. Level 30 recommended; costly buffs."),
       new Entry("garbo", "Meat farming — Garbo", "loathers/garbage-collector", "release",
           "garbage-collector/garbo.js", "Barf Mountain and free fights. Requires aftercore and setup."),
-      new Entry("gain", "Buffs — Gain", "Ezandora/Gain", "", "gain.ash",
-          "Find efficient ways to obtain effects; review the price before buying."),
+      PIRATE,
+      GAIN,
       new Entry("combo", "Beach combing — COMBO", "loathers/combo", "release", "combo/combo.js",
           "Comb known rare tiles; requires a Beach Comb. Extra combs cost adventures."),
       new Entry("freecandy", "Halloween — FreeCandy", "loathers/freecandydotexe", "release",
@@ -61,6 +65,7 @@ public final class KolScriptCatalog {
     return switch (e.id()) {
       case "autosea" -> List.of(APRON, MEGG, ASCEND, AUTOKOL, SEA);
       case "autoscend" -> List.of(APRON, MEGG, ASCEND);
+      case "piraterealm" -> List.of(GAIN, PIRATE);
       default -> List.of(e);
     };
   }
@@ -139,6 +144,14 @@ public final class KolScriptCatalog {
         if (diagnostics.contains("\tERROR\t")) {
           RequestLogger.printLine(diagnostics);
           return fail("AutoSea imports did not validate. Review the log before running.");
+        }
+      }
+      if (e.id().equals("piraterealm")) {
+        Path entry = scripts().resolve(e.path());
+        String diagnostics = KolEngine.checkAsh(entry.toAbsolutePath().toString(), read(entry));
+        if (diagnostics.contains("\tERROR\t")) {
+          RequestLogger.printLine(diagnostics);
+          return fail("PirateRealm did not validate. Review the log before running.");
         }
       }
       RequestLogger.printLine(e.title() + " entry point is available. Review settings before running.");
@@ -283,4 +296,127 @@ public final class KolScriptCatalog {
       return KolEngine.execute("call kolmob/daily-dungeon.ash");
     } catch (IOException ex) { return fail("Cannot open Daily Dungeon script: " + ex.getMessage()); }
   }
+  // The Party Fair helper deliberately does not buy a pass, buy quest items, change equipment,
+  // reject a quest, or override the player's combat/recovery settings. Only explicit quest mode
+  // may intentionally consume paid adventures. All choice preferences are restored.
+  static final String PARTY_ASH = """
+      void party_status() {
+        print("Neverending Party free encounters remaining: " + max(0, 10 - get_property("_neverendingPartyFreeTurns").to_int()));
+        print("Party Fair: " + get_property("_questPartyFair") + " | " + get_property("_questPartyFairQuest")
+          + " | progress: " + get_property("_questPartyFairProgress"));
+      }
+
+      boolean party_choices(boolean quest_mode) {
+        set_property("choiceAdventure1324", "5");
+        if (!quest_mode) return true;
+        string state = get_property("_questPartyFair");
+        string task = get_property("_questPartyFairQuest");
+        string progress = get_property("_questPartyFairProgress");
+        if (state == "unstarted") return true;
+        if (state == "finished" || state == "" || task == "") return false;
+        if (task == "food" || task == "booze") {
+          string room = task == "food" ? "2" : "3";
+          string choice = task == "food" ? "choiceAdventure1326" : "choiceAdventure1327";
+          if (state == "started" && progress == "") {
+            set_property("choiceAdventure1324", room);
+            set_property(choice, "3");
+          } else {
+            string[int] need = split_string(progress, " ");
+            if (count(need) != 2 || need[0].to_int() <= 0 || need[1].to_int() <= 0) {
+              print("Cannot identify Party Fair requirements. Check your quest log before retrying.", "red");
+              return false;
+            }
+            int qty = need[0].to_int();
+            item requested = to_item(need[1].to_int());
+            if (requested == $item[none] || item_amount(requested) < qty) {
+              print("Bring " + qty + " " + requested + " in inventory and resume. No quest items bought.", "red");
+              return false;
+            }
+            set_property("choiceAdventure1324", room);
+            set_property(choice, "4");
+          }
+        } else if (state != "step2") {
+          if (task == "partiers" && progress.to_int() >= 4 && item_amount($item[jam band bootleg]) > 0) {
+            set_property("choiceAdventure1324", "1");
+            set_property("choiceAdventure1325", "3");
+          } else if (task == "partiers" && progress.to_int() >= 5 && item_amount($item[Purple Beast energy drink]) > 0) {
+            set_property("choiceAdventure1324", "3");
+            set_property("choiceAdventure1327", "5");
+          } else if (task == "woots" && item_amount($item[very small red dress]) > 0) {
+            set_property("choiceAdventure1324", "1");
+            set_property("choiceAdventure1325", "5");
+          } else if (task == "woots" && item_amount($item[electronics kit]) > 0) {
+            set_property("choiceAdventure1324", "4");
+            set_property("choiceAdventure1328", "4");
+          } else if (task == "dj" && my_buffedstat($stat[moxie]) >= 300) {
+            set_property("choiceAdventure1324", "1");
+            set_property("choiceAdventure1325", "4");
+          } else if (task != "partiers" && task != "woots" && task != "dj" && task != "trash") {
+            print("Unknown Party Fair quest. Check the quest log.", "red");
+            return false;
+          }
+        }
+        return true;
+      }
+
+      void main(string mode) {
+        if (mode != "status" && mode != "free" && mode != "questfree" && mode != "quest")
+          abort("Use status, free, questfree, or quest.");
+        if (mode == "status") { party_status(); return; }
+        if (handling_choice() || current_round() > 0)
+          abort("Finish your current choice or combat before running the Party.");
+        // Read the actual zone listing; Mafia recognizes when today's free turns are used.
+        visit_url("town_wrong.php");
+        if (!can_adventure($location[The Neverending Party]))
+          abort("Neverending Party is not accessible. Unlock it or activate today's guest pass manually.");
+        boolean quest_mode = mode != "free";
+        int paid_limit = mode == "quest" ? 20 : 0;
+        int start = my_turncount();
+        string[int] choices = { "choiceAdventure1322", "choiceAdventure1323", "choiceAdventure1324",
+          "choiceAdventure1325", "choiceAdventure1326", "choiceAdventure1327", "choiceAdventure1328",
+          "choiceAdventureScript" };
+        string[string] old;
+        foreach i, p in choices old[p] = get_property(p);
+        try {
+          set_property("choiceAdventureScript", "");
+          set_property("choiceAdventure1322", "1");
+          set_property("choiceAdventure1323", "1");
+          for i from 1 to 45 {
+            if (quest_mode && get_property("_questPartyFair") == "finished") break;
+            if (my_adventures() <= 0 || handling_choice() || current_round() > 0) break;
+            if (paid_limit == 0 && get_property("_neverendingPartyFreeTurns").to_int() >= 10) break;
+            if (paid_limit > 0 && my_turncount() - start >= paid_limit) break;
+            if (!party_choices(quest_mode)) break;
+            int before = my_turncount();
+            boolean ok = adv1($location[The Neverending Party], -1, "");
+            if (paid_limit == 0 && my_turncount() > before) {
+              print("A paid turn was unexpectedly spent; stopping free-only mode.", "red");
+              break;
+            }
+            if (!ok) break;
+          }
+          party_status();
+          print("Paid turns used: " + (my_turncount() - start));
+          if (quest_mode && get_property("_questPartyFair") != "finished")
+            print("Party Fair not complete. Review requirements, turn budget or combat log before resuming.", "blue");
+        } finally {
+          foreach p, v in old set_property(p, v);
+        }
+      }
+      """;
+
+  public static boolean neverendingParty(String mode) {
+    if (!List.of("status", "free", "questfree", "quest").contains(mode))
+      return fail("Usage: kolmob-party status|free|questfree|quest");
+    try {
+      Path file = scripts().resolve("kolmob/neverending-party.ash");
+      Files.createDirectories(file.getParent());
+      if (!Files.exists(file)) write(file, PARTY_ASH);
+      else if (!read(file).equals(PARTY_ASH)) {
+        return fail("kolmob/neverending-party.ash has custom changes. Run it directly or rename it to restore the built-in wrapper.");
+      }
+      return KolEngine.execute("call kolmob/neverending-party.ash " + mode);
+    } catch (IOException ex) { return fail("Cannot open Neverending Party script: " + ex.getMessage()); }
+  }
+
 }

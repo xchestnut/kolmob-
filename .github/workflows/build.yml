@@ -55,6 +55,8 @@ jobs:
           fetch_scripts loathers/autoscend 4ab529d119c2c3fe5b96d45d4cbb2f51f53d90ef RELEASE/scripts
           fetch_scripts grimwiz/autokol 00edc6119e944aa4c98df13a575941e28942d2f2 scripts
           fetch_scripts grimwiz/autosea 90f631eae05ba248aa0c33f0fd7dd0c894c8890e scripts
+          fetch_scripts Ezandora/Gain 75109224c2fd4485c48eed16cb590462220b2154 Release/scripts
+          fetch_scripts Ezandora/PirateRealm 7107f0a468a3101bc358fad83b2c0ae4a1c93882 Release/scripts
 
       - name: Gear, diet and script regression tests
         env:

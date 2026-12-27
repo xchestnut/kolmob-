@@ -345,6 +345,7 @@ public final class KolEngine {
     }
     if (commandLine.equals("kolmob-delve-setup")) return KolScriptCatalog.setupDelve();
     if (commandLine.equals("kolmob-daily-dungeon")) return KolScriptCatalog.dailyDungeon();
+    if (commandLine.startsWith("kolmob-party ")) return KolScriptCatalog.neverendingParty(commandLine.substring("kolmob-party ".length()).trim());
     if (commandLine.equals("kolmob-sea-check")) {
       return KolScriptCatalog.prepareSea() && execute("validate autosea.ash");
     }

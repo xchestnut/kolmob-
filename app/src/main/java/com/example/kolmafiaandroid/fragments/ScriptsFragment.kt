@@ -199,7 +199,8 @@ class ScriptsFragment : FullScreenDialog() {
             }.thenBy { it.name.lowercase(Locale.ROOT) })
             section("GAMEPLAY AUTOMATION", "All scripts") { showCatalog() }
             if (installing) row("project", KC.muted, "Installing community scripts…", "See Console for progress", false, {})
-            KolScriptCatalog.entries().take(5).forEach { automationRow(it) }
+            KolScriptCatalog.entries().take(6).forEach { automationRow(it) }
+            row("project", KC.accent, "The Neverending Party", "Free fights · Party Fair quests · permanent skill progress", true, { partyActions() })
             row("project", KC.accent, "Daily Dungeon", "Daily fat loot token · use your pole and lockpicks", true, {
                 confirmRun("Daily Dungeon", "Uses your current combat and recovery settings. Requires an eleven-foot pole and Pick-O-Matic lockpicks in inventory; equips the Ring of Detect Boring Doors if owned. Stops after at most 15 turns.", "kolmob-daily-dungeon")
             })
@@ -403,6 +404,16 @@ class ScriptsFragment : FullScreenDialog() {
                     run("Farm without automatic diet", "nodiet", "Aftercore farming may spend Meat and use turns or daily resources. Review valueOfAdventure and setup first.")
                     run("Run Garbo", warning = "Uses daily resources and may eat, drink, purchase items and spend adventures. Review Garbo setup and your Meat reserve before running.")
                 }
+                "piraterealm" -> {
+                    val warn = "Requires PirateRealm access. Uses adventures, changes gear temporarily and can buy supplies or buffs. Unlock requested islands first; protect Meat in your closet."
+                    run("Default voyage / FunPoints", "any", warn)
+                    run("Daily Dungeon key only", "keyonly", warn)
+                    run("Visit Glass, Trash and Tiki islands", "glass trash tiki", warn)
+                    run("Red Roger’s Fortress route", "fortress", warn)
+                    add("Choose island route") { pirateRoute(entry, warn) }
+                    add("FunPoints balance (tracked)") { runCatalogCommand("PirateRealm FunPoints", "get availableFunPoints") }
+                    run("Help / route options", "help")
+                }
                 "gain" -> run("Show Gain help", "help")
                 "combo" -> run("Comb 11 times", "11", "Requires a Beach Comb. Only the remaining free combs are free; additional combs may spend adventures.")
                 "freecandy" -> {
@@ -421,6 +432,32 @@ class ScriptsFragment : FullScreenDialog() {
         ScrollSafeDialogBuilder(requireContext()).setTitle(entry.title())
             .setItems(choices.toTypedArray()) { _, i -> actions[i]() }
             .setNegativeButton("Close", null).show()
+    }
+
+    private fun partyActions() {
+        val names = arrayOf("Check Party Fair and free encounters", "Free fights only", "Advance Party Fair using free encounters", "Complete Party Fair (up to 20 paid turns)")
+        val modes = arrayOf("status", "free", "questfree", "quest")
+        ScrollSafeDialogBuilder(requireContext()).setTitle("The Neverending Party")
+            .setItems(names) { _, i ->
+                val command = "kolmob-party " + modes[i]
+                if (i == 0) runCatalogCommand(names[i], command)
+                else {
+                    val detail = when (i) {
+                        1 -> "Accepts today's Party Fair quest and fights partiers. Stops when Mafia's 10 free encounters are used, or if an unexpected paid turn is spent."
+                        2 -> "Accepts and advances Party Fair. Uses owned quest supplies if helpful and stops when free encounters are exhausted or required food/booze is missing."
+                        else -> "Accepts and advances Party Fair, with up to 20 paid turns plus free encounters. Uses owned quest supplies if helpful; missing food/booze must be obtained manually. Resume if needed."
+                    }
+                    confirmRun(names[i], detail + " Requires active Party access. Uses your normal combat and recovery settings, which may purchase restores. Does not buy a guest pass or quest items.", command)
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun pirateRoute(entry: KolScriptCatalog.Entry, warning: String) {
+        val islands = listOf("battle", "cemetary", "crab", "dessert", "dinosaurs", "fortress",
+            "glass", "jungle", "key", "prison", "signal", "skull", "storm", "temple", "tiki", "trash")
+        pick("Requested PirateRealm island", islands, selected = 0) { i ->
+            confirmRun("PirateRealm: " + islands[i], warning, "call " + entry.path() + " " + islands[i])
+        }
     }
 
     private fun seaRoute() {

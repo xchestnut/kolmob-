@@ -21,6 +21,9 @@ public class KolmobScriptCatalogTest {
     assertEquals("release", KolScriptCatalog.find("garbo").branch());
     assertEquals(java.util.List.of("c2t_apron", "c2t_megg", "autoscend", "autokol", "autosea"),
         KolScriptCatalog.installOrder(KolScriptCatalog.find("autosea")).stream().map(KolScriptCatalog.Entry::id).toList());
+    assertEquals("PirateRealm.ash", KolScriptCatalog.find("piraterealm").path());
+    assertEquals(java.util.List.of("gain", "piraterealm"),
+        KolScriptCatalog.installOrder(KolScriptCatalog.find("piraterealm")).stream().map(KolScriptCatalog.Entry::id).toList());
     assertTrue(KolScriptCatalog.seaInvocation("call autosea.ash farm 20"));
     assertTrue(KolScriptCatalog.seaInvocation("autosea status"));
     assertFalse(KolScriptCatalog.seaInvocation("set autosea_deepcityPath = gladiator"));
@@ -44,6 +47,23 @@ public class KolmobScriptCatalogTest {
   @Test
   void dailyDungeonWrapperParses() {
     String errors = KolEngine.checkAsh("kolmob_daily_dungeon_test.ash", KolScriptCatalog.DUNGEON_ASH);
+    assertFalse(errors.contains("\tERROR\t"), errors);
+  }
+
+  @Test
+  void partyWrapperParses() {
+    String errors = KolEngine.checkAsh("kolmob_party_test.ash", KolScriptCatalog.PARTY_ASH);
+    assertFalse(errors.contains("\tERROR\t"), errors);
+  }
+
+  @Test
+  void installedPirateRealmParses() throws Exception {
+    if (!"true".equals(System.getenv("KOLMOB_TEST_SEA"))) return;
+    Path root = KoLConstants.SCRIPT_LOCATION.toPath();
+    assertTrue(Files.isRegularFile(root.resolve("gain.ash")));
+    Path main = root.resolve("PirateRealm.ash");
+    assertTrue(Files.isRegularFile(main));
+    String errors = KolEngine.checkAsh(main.toAbsolutePath().toString(), Files.readString(main));
     assertFalse(errors.contains("\tERROR\t"), errors);
   }
 
