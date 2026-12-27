@@ -34,6 +34,7 @@ import com.example.kolmafiaandroid.ui.ScrollSafeDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.sourceforge.kolmafia.KolScriptCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -196,15 +197,16 @@ class ScriptsFragment : FullScreenDialog() {
                 ctx.getSharedPreferences("kolmob", android.content.Context.MODE_PRIVATE)
                     .getLong("script_last_run:" + ScriptFiles.relName(scriptsDir, it), 0L)
             }.thenBy { it.name.lowercase(Locale.ROOT) })
-            section("GAMEPLAY AUTOMATION", "Browse") { addProjectDialog() }
-            automationRow("Ascension", "autoscend.ash", "https://github.com/loathers/autoscend")
-            automationRow("Bounty hunting", "bountiful.ash", "https://github.com/loathers/bountiful")
-            automationRow("Meat farming", "garbo.ash", "https://github.com/loathers/garbage-collector")
+            section("GAMEPLAY AUTOMATION", "All scripts") { showCatalog() }
+            if (installing) row("project", KC.muted, "Installing community scripts…", "See Console for progress", false, {})
+            KolScriptCatalog.entries().take(5).forEach { automationRow(it) }
+            row("project", KC.accent, "Daily Dungeon", "Daily fat loot token · use your pole and lockpicks", true, {
+                confirmRun("Daily Dungeon", "Uses your current combat and recovery settings. Requires an eleven-foot pole and Pick-O-Matic lockpicks in inventory; equips the Ring of Detect Boring Doors if owned. Stops after at most 15 turns.", "kolmob-daily-dungeon")
+            })
             row("project", KC.accent, "Daily chores", "Run KoLmafia Breakfast", true, {
                 com.example.kolmafiaandroid.tools.ScriptRunSheet.run(requireActivity(), "Breakfast", "breakfast")
             })
-            section("RECOMMENDED SCRIPTS", "Browse") { addProjectDialog() }
-            row("project", KC.accent, "Community script catalog", "Ascension and farming automation · tap to install", true, { addProjectDialog() })
+            row("project", KC.accent, "More community scripts", "Buffing, beach combing, Halloween and puzzle solving", true, { showCatalog() })
             section("QUICK RUN", "Search") {
                 val input = EditText(ctx).apply { hint = "Script name"; setSingleLine() }
                 ScrollSafeDialogBuilder(ctx).setTitle("Find a script").setView(input)
@@ -293,15 +295,140 @@ class ScriptsFragment : FullScreenDialog() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun automationRow(title: String, filename: String, url: String) {
-        val script = ScriptFiles.list(scriptsDir).firstOrNull { it.name.equals(filename, true) }
-        row("project", KC.accent, title, if (script != null) "Installed · tap to run" else "Tap to install community script", true, {
-            if (script != null) runScript(script)
-            else if (!installing) ScrollSafeDialogBuilder(requireContext()).setTitle("Install $title?")
-                .setMessage("Install the upstream project and its dependencies. Review script settings before running.")
-                .setPositiveButton("Install") { _, _ -> install(url, "global") }
-                .setNegativeButton("Cancel", null).show()
-        })
+    private fun available(entry: KolScriptCatalog.Entry) = File(scriptsDir, entry.path()).isFile
+
+    private fun automationRow(entry: KolScriptCatalog.Entry) {
+        val state = if (available(entry)) "Installed · tap for actions" else "Tap to install"
+        row("project", KC.accent, entry.title(), "$state · ${entry.description()}", true, {
+            if (available(entry)) catalogActions(entry) else confirmInstall(entry, false)
+        }, { catalogActions(entry) })
+    }
+
+    private fun showCatalog() {
+        val entries = KolScriptCatalog.entries()
+        ScrollSafeDialogBuilder(requireContext()).setTitle("Community scripts")
+            .setItems(entries.map { (if (available(it)) "✓ " else "") + it.title() + "\n" + it.description() }.toTypedArray()) { _, i ->
+                val entry = entries[i]
+                if (available(entry)) catalogActions(entry) else confirmInstall(entry, false)
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun confirmInstall(entry: KolScriptCatalog.Entry, repair: Boolean) {
+        if (installing || KolEngineHost.running.value) {
+            Toast.makeText(requireContext(), "Finish or stop the current script first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val note = if (entry.id() == "autosea")
+            "\n\nInstalls or repairs Autoscend, AutoKol and AutoSea in dependency order. Existing local scripts are not replaced without using their project updater."
+        else ""
+        ScrollSafeDialogBuilder(requireContext()).setTitle(if (repair) "Update / repair ${entry.title()}?" else "Install ${entry.title()}?")
+            .setMessage("${entry.description()}\n\nFrom ${entry.checkout()}.$note\n\nInstalls for all accounts, including required dependencies. Nothing runs or spends Meat until you start a script.")
+            .setPositiveButton(if (repair) "Update / repair" else "Install") { _, _ ->
+                installing = true; render()
+                val command = (if (repair) "kolmob-script-repair " else "kolmob-script-install ") + entry.id()
+                KolEngineHost.execute(command) {
+                    val ok = KolEngineHost.lastOk
+                    activity?.runOnUiThread {
+                        installing = false
+                        if (isAdded) {
+                            render()
+                            if (ok && available(entry)) {
+                                Toast.makeText(requireContext(), "Script available", Toast.LENGTH_SHORT).show()
+                                catalogActions(entry)
+                            } else {
+                                Toast.makeText(requireContext(), "Install incomplete — see Console log", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmRun(title: String, detail: String, command: String) {
+        ScrollSafeDialogBuilder(requireContext()).setTitle(title).setMessage(detail)
+            .setPositiveButton("Run") { _, _ -> runCatalogCommand(title, command) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun runCatalogCommand(title: String, command: String) {
+        if (KolEngineHost.running.value || installing) {
+            Toast.makeText(requireContext(), "Finish or stop the current script first", Toast.LENGTH_LONG).show()
+            return
+        }
+        com.example.kolmafiaandroid.tools.ScriptRunSheet.run(requireActivity(), title, command)
+    }
+
+    private fun catalogActions(entry: KolScriptCatalog.Entry) {
+        val choices = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        fun add(name: String, action: () -> Unit) { choices.add(name); actions.add(action) }
+        val call = "call ${entry.path()}"
+        fun run(name: String, args: String = "", warning: String? = null) {
+            val command = call + (if (args.isBlank()) "" else " $args")
+            add(name) {
+                if (warning == null) runCatalogCommand(entry.title(), command)
+                else confirmRun(name, warning, command)
+            }
+        }
+        if (available(entry)) {
+            when (entry.id()) {
+                "bountiful" -> {
+                    val warn = "Uses adventures and your current combat and recovery settings. Stop at any time."
+                    run("Hunt all bounties", "hunt all", warn)
+                    run("Hunt optimal bounty", "hunt optimal", warn)
+                    run("Hunt easy bounty", "hunt easy", warn)
+                    run("Hunt hard bounty", "hunt hard", warn)
+                    run("Hunt special bounty", "hunt special", warn)
+                    add("Restore HP and MP") { runCatalogCommand("Restore HP and MP", "restore hp; restore mp") }
+                }
+                "autosea" -> {
+                    val warn = "AutoSea may spend Meat on gear upgrades, healing, buffs and supplies, and may use diet capacity. Protect Meat in your closet. Its turn limit is not a Meat limit."
+                    run("Check Sea progress (no adventuring)", "status")
+                    run("Quest: up to 20 turns", "20", warn)
+                    run("Farm: up to 20 turns", "farm 20", warn)
+                    run("Farm pearls: up to 20 turns", "farm pearls 20", warn)
+                    add("Choose Deepcity route") { seaRoute() }
+                    add("Disable automatic drop sales") { confirmRun("Disable Sea auto-selling", "Sets autosea_sellDrops to false for this account. The script may still buy supplies.", "set autosea_sellDrops = false") }
+                    add("Validate AutoSea and its imports") { runCatalogCommand("Validate AutoSea", "kolmob-sea-check") }
+                }
+                "delve" -> {
+                    add("Check basement progress") { runCatalogCommand("Basement status", "basement") }
+                    add("Set up recommended combat script") {
+                        confirmRun("Select Delve combat script", "Creates and activates kolmob-delve.ccs using the upstream Delve combat instructions. Your existing combat files are preserved; reselect your normal CCS after the basement.", "kolmob-delve-setup")
+                    }
+                    run("Run to floor 500", warning = "Unlock the basement via Wizard of Ego, learn Saucegeyser, and select the recommended CCS first. Level 30 is recommended. Delve can spend millions of Meat on buffs, healing and combat items. Closet Meat you do not want spent.")
+                }
+                "garbo" -> {
+                    run("Help / configuration", "help")
+                    run("Farm without automatic diet", "nodiet", "Aftercore farming may spend Meat and use turns or daily resources. Review valueOfAdventure and setup first.")
+                    run("Run Garbo", warning = "Uses daily resources and may eat, drink, purchase items and spend adventures. Review Garbo setup and your Meat reserve before running.")
+                }
+                "gain" -> run("Show Gain help", "help")
+                "combo" -> run("Comb 11 times", "11", "Requires a Beach Comb. Only the remaining free combs are free; additional combs may spend adventures.")
+                "freecandy" -> {
+                    run("Show Halloween options", "help")
+                    run("Run 10 blocks", "10", "Requires active Halloween content. Uses your adventures. Set your treat outfit and familiar before running.")
+                }
+                "seedfinder" -> {
+                    run("Find ascension seed", "find")
+                    run("Explain results", "explain")
+                    run("Help", "help")
+                }
+                else -> run("Run script", warning = "Review its settings, combat and recovery before running. This script can spend adventures and Meat.")
+            }
+        }
+        add(if (available(entry)) "Update / repair project" else "Install / repair project") { confirmInstall(entry, available(entry)) }
+        ScrollSafeDialogBuilder(requireContext()).setTitle(entry.title())
+            .setItems(choices.toTypedArray()) { _, i -> actions[i]() }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun seaRoute() {
+        val routes = listOf("auto", "gladiator", "scholar", "none")
+        val labels = arrayOf("Automatic (missing class rewards)", "Gladiator — Violence", "Scholar — Hatred", "Do not enter Deepcity")
+        pick("AutoSea Deepcity route", labels.toList(), selected = routes.indexOf(KolEngineHost.getPref("autosea_deepcityPath")).coerceAtLeast(0)) { i ->
+            runCatalogCommand("Set Sea route", "set autosea_deepcityPath = ${routes[i]}")
+        }
     }
 
     private fun runScript(f: File) {
@@ -709,10 +836,8 @@ class ScriptsFragment : FullScreenDialog() {
             box.addView(label(name, 15f, KC.text, true).apply { setPadding(0, dp(8), 0, 0); setOnClickListener { input.setText(url) } })
             box.addView(label(desc, 12f, KC.muted).apply { setOnClickListener { input.setText(url) } })
         }
-        popular("garbo", "https://github.com/loathers/garbage-collector", "Meat farming; check required gear and configuration before running")
-        popular("Bountiful", "https://github.com/loathers/bountiful", "Community bounty hunting automation")
-        popular("autoscend", "https://github.com/loathers/autoscend", "Automates ascension runs; configure before running")
-        popular("zlib", "https://svn.code.sf.net/p/zlib/code", "A shared library many scripts need")
+        KolScriptCatalog.entries().forEach { popular(it.title(), it.checkout(), it.description()) }
+        popular("zlib", "https://svn.code.sf.net/p/zlib/code", "Shared library for legacy scripts")
         ScrollSafeDialogBuilder(ctx).setTitle("Add a project").setView(ScrollView(ctx).apply { addView(box) })
             .setPositiveButton("Install") { _, _ ->
                 val url = input.text.toString().trim()
@@ -746,3 +871,4 @@ class ScriptsFragment : FullScreenDialog() {
         fun variables() = ScriptsFragment().apply { arguments = Bundle().apply { putString("view", "variables") } }
     }
 }
+

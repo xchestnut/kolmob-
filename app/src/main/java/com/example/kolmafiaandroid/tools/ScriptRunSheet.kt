@@ -138,7 +138,7 @@ class ScriptRunSheet : DialogFragment() {
             KolEngineHost.execute(command) {
                 act?.runOnUiThread {
                     running = false
-                    if (isAdded) { statusBase = "Finished"; refreshStatus(); stop.isEnabled = false }
+                    if (isAdded) { statusBase = if (KolEngineHost.lastOk) "Finished" else "Stopped or failed — see log"; refreshStatus(); stop.isEnabled = false }
                 }
             }
         } else {
@@ -211,3 +211,4 @@ class ScriptRunSheet : DialogFragment() {
         }
     }
 }
+

@@ -338,6 +338,17 @@ public final class KolEngine {
     // makes executeLine skip every later command silently.
     KoLmafia.forceContinue();
     if (commandLine.startsWith("kolmob-synthesis ")) return KolSynthesisDiet.execute(commandLine);
+    if (commandLine.startsWith("kolmob-script-install ") || commandLine.startsWith("kolmob-script-repair ")) {
+      String[] args = commandLine.trim().split("\\s+");
+      if (args.length != 2) return false;
+      return KolScriptCatalog.install(args[1], args[0].equals("kolmob-script-repair"));
+    }
+    if (commandLine.equals("kolmob-delve-setup")) return KolScriptCatalog.setupDelve();
+    if (commandLine.equals("kolmob-daily-dungeon")) return KolScriptCatalog.dailyDungeon();
+    if (commandLine.equals("kolmob-sea-check")) {
+      return KolScriptCatalog.prepareSea() && execute("validate autosea.ash");
+    }
+    if (KolScriptCatalog.seaInvocation(commandLine) && !KolScriptCatalog.prepareSea()) return false;
     KoLmafiaCLI.DEFAULT_SHELL.executeLine(commandLine);
     return KoLmafia.permitsContinue();
   }
@@ -2749,3 +2760,4 @@ public final class KolEngine {
     return sb.append(']').toString();
   }
 }
+

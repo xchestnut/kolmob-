@@ -37,8 +37,27 @@ jobs:
           git -C "$RUNNER_TEMP/kolmafia" checkout "$SHA"
           tools/sync-upstream.sh "$RUNNER_TEMP/kolmafia"
 
-      - name: Gear and diet regression tests
-        run: ./gradlew -PcoreTests :core-tests:test --tests net.sourceforge.kolmafia.KolmobSwordDietTest --tests net.sourceforge.kolmafia.KolmobGearGoalsTest --tests net.sourceforge.kolmafia.KolmobSynthesisDietTest --stacktrace
+      - name: Fetch pinned community script test fixtures
+        run: |
+          set -e
+          mkdir -p core-tests/root/scripts
+          fetch_scripts() {
+            repo="$1"; sha="$2"; sub="$3"
+            tmp="$(mktemp -d)"
+            git -C "$tmp" init -q
+            git -C "$tmp" fetch -q --depth 1 "https://github.com/$repo.git" "$sha"
+            git -C "$tmp" checkout -q FETCH_HEAD
+            cp -R "$tmp/$sub/." core-tests/root/scripts/
+            rm -rf "$tmp"
+          }
+          fetch_scripts loathers/autoscend 4ab529d119c2c3fe5b96d45d4cbb2f51f53d90ef RELEASE/scripts
+          fetch_scripts grimwiz/autokol 00edc6119e944aa4c98df13a575941e28942d2f2 scripts
+          fetch_scripts grimwiz/autosea 90f631eae05ba248aa0c33f0fd7dd0c894c8890e scripts
+
+      - name: Gear, diet and script regression tests
+        env:
+          KOLMOB_TEST_SEA: "true"
+        run: ./gradlew -PcoreTests :core-tests:test --tests net.sourceforge.kolmafia.KolmobSwordDietTest --tests net.sourceforge.kolmafia.KolmobGearGoalsTest --tests net.sourceforge.kolmafia.KolmobSynthesisDietTest --tests net.sourceforge.kolmafia.KolmobScriptCatalogTest --stacktrace
 
       # A release tag builds the release APK below, which compiles the same code: no separate debug build.
       - name: Debug APK
