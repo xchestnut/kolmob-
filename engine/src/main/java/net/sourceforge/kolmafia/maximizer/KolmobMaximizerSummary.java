@@ -39,6 +39,16 @@ public final class KolmobMaximizerSummary {
     stats.put("Ranged damage", mods.getDouble(DoubleModifier.RANGED_DAMAGE));
     stats.put("Spell damage", mods.getDouble(DoubleModifier.SPELL_DAMAGE));
     stats.put("Spell damage %", mods.getDouble(DoubleModifier.SPELL_DAMAGE_PCT));
+    stats.put("Hot weapon damage", mods.getDouble(DoubleModifier.HOT_DAMAGE));
+    stats.put("Hot spell damage", mods.getDouble(DoubleModifier.HOT_SPELL_DAMAGE));
+    stats.put("Cold weapon damage", mods.getDouble(DoubleModifier.COLD_DAMAGE));
+    stats.put("Cold spell damage", mods.getDouble(DoubleModifier.COLD_SPELL_DAMAGE));
+    stats.put("Spooky weapon damage", mods.getDouble(DoubleModifier.SPOOKY_DAMAGE));
+    stats.put("Spooky spell damage", mods.getDouble(DoubleModifier.SPOOKY_SPELL_DAMAGE));
+    stats.put("Stench weapon damage", mods.getDouble(DoubleModifier.STENCH_DAMAGE));
+    stats.put("Stench spell damage", mods.getDouble(DoubleModifier.STENCH_SPELL_DAMAGE));
+    stats.put("Sleaze weapon damage", mods.getDouble(DoubleModifier.SLEAZE_DAMAGE));
+    stats.put("Sleaze spell damage", mods.getDouble(DoubleModifier.SLEAZE_SPELL_DAMAGE));
     stats.put("Damage absorption", mods.getDouble(DoubleModifier.DAMAGE_ABSORPTION));
     stats.put("Damage reduction", mods.getDouble(DoubleModifier.DAMAGE_REDUCTION));
     stats.put("HP regen", (mods.getDouble(DoubleModifier.HP_REGEN_MIN) + mods.getDouble(DoubleModifier.HP_REGEN_MAX)) / 2);

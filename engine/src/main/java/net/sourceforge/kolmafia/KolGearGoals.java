@@ -2,6 +2,7 @@ package net.sourceforge.kolmafia;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import net.sourceforge.kolmafia.persistence.AdventureDatabase;
 
 /** App-specific weighted combat goals, translated to native KoLmafia maximizer syntax. */
@@ -25,13 +26,17 @@ public final class KolGearGoals {
   // This is intentionally not a ban on all items with an incidental underwater bonus.
   private static final List<String> SEA_COMBAT_BACKS = List.of("sea mantle", "sea cape", "sea shawl");
 
+  private static final Set<String> ELEMENTAL_DAMAGE_GOALS = Set.of(
+      "hot-damage", "cold-damage", "spooky-damage", "stench-damage", "sleaze-damage",
+      "hot-spell-damage", "cold-spell-damage", "spooky-spell-damage", "stench-spell-damage", "sleaze-spell-damage");
+
   public static boolean landCombatGoal(String goal) {
     if (goal == null || !goal.startsWith("kolmob:")) return false;
     String key = goal.substring(7).toLowerCase(Locale.ROOT);
     if (key.endsWith(":keep")) key = key.substring(0, key.length() - 5);
     return switch (key) {
       case "combat", "melee", "spell", "ranged", "survival", "quest" -> true;
-      default -> false;
+      default -> ELEMENTAL_DAMAGE_GOALS.contains(key);
     };
   }
 
@@ -65,7 +70,10 @@ public final class KolGearGoals {
       case "fewer-combats" -> "-combat rate, -underwater combat rate";
       case "gladiator" -> DEFENSE + ", " + MELEE + ", outfit \"Mer-kin Gladiatorial Gear\"";
       case "scholar" -> DEFENSE + ", " + SPELL + ", outfit \"Mer-kin Scholar's Vestments\"";
-      default -> throw new IllegalArgumentException("Unknown KoLmob gear goal: " + goal);
+      default -> {
+        if (ELEMENTAL_DAMAGE_GOALS.contains(key)) yield key.replace('-', ' ');
+        throw new IllegalArgumentException("Unknown KoLmob gear goal: " + goal);
+      }
     };
     if (sea) return expr + ", sea";
     if (landCombatGoal(goal)) {

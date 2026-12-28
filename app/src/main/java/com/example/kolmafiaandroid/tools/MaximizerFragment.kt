@@ -330,6 +330,14 @@ class MaximizerFragment : FullScreenDialog() {
             if (score.isFinite() && current.isFinite()) {
                 append("Current %.1f → Outfit %.1f (%+.1f)".format(current, score, score - current))
             }
+            GearGoals.elementalStat(expression())?.let { key ->
+                val a = o.optJSONObject("currentOutfit")?.optJSONObject("stats")?.optDouble(key) ?: Double.NaN
+                val b = o.optJSONObject("bestOutfit")?.optJSONObject("stats")?.optDouble(key) ?: Double.NaN
+                if (a.isFinite() && b.isFinite()) {
+                    if (isNotEmpty()) append("\n")
+                    append("$key bonus: %.1f → %.1f".format(a, b))
+                }
+            }
             o.optString("scoredLocation").takeIf { it.isNotBlank() }?.let {
                 if (isNotEmpty()) append("\n")
                 append("Scored for $it")
@@ -459,7 +467,7 @@ class MaximizerFragment : FullScreenDialog() {
             val after = report.optJSONObject("bestOutfit")?.optJSONObject("stats")
             if (before == null || after == null) "" else buildString {
                 append("\n\nCurrent → Proposed outfit")
-                for (key in listOf("Muscle", "Mysticality", "Moxie", "HP", "MP", "Initiative %", "Weapon damage", "Weapon damage %", "Ranged damage", "Spell damage", "Spell damage %", "Damage absorption", "Damage reduction", "HP regen", "MP regen", "Item drop %", "Meat drop %", "Underwater combat rate")) {
+                for (key in listOf("Muscle", "Mysticality", "Moxie", "HP", "MP", "Initiative %", "Weapon damage", "Weapon damage %", "Ranged damage", "Spell damage", "Spell damage %") + GearGoals.elementalDamageStats + listOf("Damage absorption", "Damage reduction", "HP regen", "MP regen", "Item drop %", "Meat drop %", "Underwater combat rate")) {
                     val a = before.optDouble(key); val b = after.optDouble(key)
                     if (a.isFinite() && b.isFinite() && a != b) append("\n$key: %.1f → %.1f".format(a, b))
                 }

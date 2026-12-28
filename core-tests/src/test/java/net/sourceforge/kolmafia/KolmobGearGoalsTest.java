@@ -1,6 +1,7 @@
 package net.sourceforge.kolmafia;
 
 import static org.junit.jupiter.api.Assertions.*;
+import java.util.Locale;
 import net.sourceforge.kolmafia.equipment.Slot;
 import net.sourceforge.kolmafia.maximizer.Evaluator;
 import net.sourceforge.kolmafia.maximizer.Maximizer;
@@ -34,6 +35,37 @@ public class KolmobGearGoalsTest {
         String expr = KolGearGoals.expression("kolmob:" + key, prime);
         new Evaluator(expr);
         assertTrue(KoLmafia.permitsContinue(), key + ": " + expr + ": " + KoLmafia.getLastMessage());
+      }
+    }
+  }
+
+  @Test
+  void elementalPresetsScoreOnlyTheSelectedElementAndDamageKind() {
+    var types = new DoubleModifier[]{DoubleModifier.HOT_DAMAGE, DoubleModifier.COLD_DAMAGE,
+        DoubleModifier.SPOOKY_DAMAGE, DoubleModifier.STENCH_DAMAGE, DoubleModifier.SLEAZE_DAMAGE,
+        DoubleModifier.HOT_SPELL_DAMAGE, DoubleModifier.COLD_SPELL_DAMAGE,
+        DoubleModifier.SPOOKY_SPELL_DAMAGE, DoubleModifier.STENCH_SPELL_DAMAGE, DoubleModifier.SLEAZE_SPELL_DAMAGE};
+    for (var type : types) {
+      var key = type.name().toLowerCase(Locale.ROOT).replace('_', '-');
+      String goal = "kolmob:" + key;
+      for (int prime = 0; prime < 3; prime++) {
+        KoLmafia.forceContinue();
+        String expr = KolGearGoals.expression(goal, prime);
+        assertTrue(KolGearGoals.landCombatGoal(goal));
+        assertTrue(expr.contains("-equip \"sea mantle\""));
+        var evaluator = new Evaluator(expr);
+        assertTrue(KoLmafia.permitsContinue(), key + ": " + KoLmafia.getLastMessage());
+        var mods = new Modifiers();
+        double initial = evaluator.getScore(mods);
+        for (var other : types) {
+          if (other != type) mods.setDouble(other, 250);
+        }
+        mods.setDouble(DoubleModifier.WEAPON_DAMAGE, 250);
+        mods.setDouble(DoubleModifier.SPELL_DAMAGE, 250);
+        mods.setDouble(DoubleModifier.HOT_RESISTANCE, 10);
+        assertEquals(initial, evaluator.getScore(mods), 0.00001, key + " must ignore other bonuses");
+        mods.setDouble(type, 25);
+        assertEquals(initial + 25, evaluator.getScore(mods), 0.00001, key + " must score the selected damage");
       }
     }
   }
