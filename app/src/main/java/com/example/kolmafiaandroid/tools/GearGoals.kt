@@ -71,7 +71,7 @@ object GearGoals {
         "familiar weight" to "Familiar weight", "hp" to "Max HP", "mp" to "Max MP", "ml" to "Monster level (+)",
         "da" to "Damage absorption", "dr" to "Damage reduction", "+combat -tie" to "More combats (+combat rate)",
         "-combat -tie" to "Fewer combats (-combat rate)", "initiative" to "Initiative", "exp" to "Stat gains (exp)",
-        "meat drop" to "Meat drop", "item drop" to "Item drop", "2.0 meat, 1.0 item" to "Meat and items",
+        "meat" to "Meat drop", "item" to "Item drop", "meat drop" to "Meat drop", "item drop" to "Item drop", "2.0 meat, 1.0 item" to "Meat and items",
         "item, sea" to "Underwater item drop", "meat, sea" to "Underwater meat drop", "weapon dmg" to "Weapon damage", "ranged dmg" to "Ranged damage",
         "elemental dmg" to "Elemental damage", "spell dmg" to "Spell damage", "adv" to "Rollover adventures",
         "pvp fights" to "PvP fights", "hot res" to "Hot resistance", "cold res" to "Cold resistance",
@@ -88,7 +88,13 @@ object GearGoals {
                 expr.substringBefore(", -equip ").lowercase() in elementalAliases) ||
             (expr.contains(", sea, switch ") && listOf("item", "meat", "2 meat", "combat rate", "-combat rate").any { expr.startsWith(it) })
 
+    // The engine adds these exclusions to every ordinary land preset. Strip the generated
+    // suffix from the label so the quick preset and its history entry do not appear twice.
+    private val landGuardSuffix = ", -equip \"sea mantle\", -equip \"sea cape\", -equip \"sea shawl\""
     /** What to call an expression in a list. */
-    fun label(expr: String): String = names[expr.trim().lowercase()] ?: expr
+    fun label(expr: String): String {
+        val base = expr.trim().removeSuffix(landGuardSuffix).trim()
+        return names[base.lowercase()] ?: base
+    }
 }
 

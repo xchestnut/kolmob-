@@ -109,6 +109,7 @@ public final class KolEngine {
   /** The suggestions of the last maximizer run, in the order shown; indexes refer to this list. */
   private static java.util.List<net.sourceforge.kolmafia.maximizer.Boost> maximizerBoosts = java.util.List.of();
   private static boolean maximizerGearReady = false;
+  private static java.util.List<String> maximizerExcludedSeaBacks = java.util.List.of();
 
   private static final String[] FILTER_NAMES = {"equip", "cast", "wish", "usable", "booze", "food", "spleen", "other"};
 
@@ -180,6 +181,7 @@ public final class KolEngine {
       KoLmafia.forceContinue();
       maximizerBoosts = java.util.List.of();
       maximizerGearReady = false;
+      maximizerExcludedSeaBacks = java.util.List.of();
       String resolved = KolGearGoals.resolve(expression);
       scoring = KolGearGoals.scoringContext(expression, resolved, seaLocation);
       java.util.Set<String> wanted = java.util.Set.of(filters.split(","));
@@ -211,6 +213,7 @@ public final class KolEngine {
       var current = net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.current();
       var best = withGear ? net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.best() : current;
       maximizerGearReady = withGear && !best.failed();
+      maximizerExcludedSeaBacks = KolGearGoals.excludedSeaBacks(expression, resolved);
       StringBuilder sb = new StringBuilder("{\"ok\":true");
       sb.append(",\"score\":").append(best.score());
       sb.append(",\"currentScore\":").append(current.score());
@@ -236,6 +239,7 @@ public final class KolEngine {
     } catch (Throwable t) {
       maximizerBoosts = java.util.List.of();
       maximizerGearReady = false;
+      maximizerExcludedSeaBacks = java.util.List.of();
       return "{\"ok\":false,\"error\":" + quote(String.valueOf(t)) + "}";
     } finally {
       if (scoring != null) scoring.close();
@@ -281,6 +285,16 @@ public final class KolEngine {
           return "{\"ok\":false,\"did\":" + did + ",\"error\":" + quote(String.valueOf(KoLmafia.getLastMessage())) + "}";
         }
       }
+      if (equipOnly && !maximizerExcludedSeaBacks.isEmpty()) {
+        var back = net.sourceforge.kolmafia.session.EquipmentManager.getEquipment(
+            net.sourceforge.kolmafia.equipment.Slot.CONTAINER);
+        if (back != null && maximizerExcludedSeaBacks.contains(
+            back.getName().toLowerCase(java.util.Locale.ROOT))) {
+          return "{\"ok\":false,\"did\":" + did + ",\"error\":" +
+              quote("Land outfit incomplete: " + back.getName() +
+                  " is still equipped. Refresh equipment and try again.") + "}";
+        }
+      }
       return "{\"ok\":true,\"did\":" + did + "}";
     } catch (Throwable t) {
       return "{\"ok\":false,\"did\":0,\"error\":" + quote(String.valueOf(t)) + "}";
@@ -323,16 +337,6 @@ public final class KolEngine {
       if (!applied.getBooleanValue("ok")) {
         KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR, "Gear changes stopped: " + applied.getString("error"));
         return false;
-      }
-      // Do not report success if the server did not actually replace a prohibited Sea back.
-      if (KolGearGoals.landCombatGoal(expression)) {
-        var back = net.sourceforge.kolmafia.session.EquipmentManager.getEquipment(
-            net.sourceforge.kolmafia.equipment.Slot.CONTAINER);
-        if (back != null && KolGearGoals.excludedLandCombatBack(back.getName())) {
-          KoLmafia.updateDisplay(KoLConstants.MafiaState.ERROR,
-              "Land combat outfit incomplete: " + back.getName() + " is still equipped. Refresh equipment and try again.");
-          return false;
-        }
       }
       RequestLogger.printLine("Equipped best owned outfit. " + plan.getString("scoredLocation") + ".");
       return true;

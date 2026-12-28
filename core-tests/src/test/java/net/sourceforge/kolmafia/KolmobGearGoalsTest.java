@@ -51,7 +51,7 @@ public class KolmobGearGoalsTest {
       for (int prime = 0; prime < 3; prime++) {
         KoLmafia.forceContinue();
         String expr = KolGearGoals.expression(goal, prime);
-        assertTrue(KolGearGoals.landCombatGoal(goal));
+        assertFalse(KolGearGoals.seaScoring(goal, expr));
         assertTrue(expr.contains("-equip \"sea mantle\""));
         var evaluator = new Evaluator(expr);
         assertTrue(KoLmafia.permitsContinue(), key + ": " + KoLmafia.getLastMessage());
@@ -182,8 +182,7 @@ public class KolmobGearGoalsTest {
           }
         }
       }
-      // A normal back item remains eligible. Custom/raw maximizer expressions and noncombat
-      // presets are not modified; players can still choose the Sea gear manually.
+      // A normal back item remains eligible in combat.
       String goal = "kolmob:combat";
       String expr = KolGearGoals.expression(goal, 0);
       try (var scoring = KolGearGoals.scoringContext(goal, expr, "")) {
@@ -195,14 +194,81 @@ public class KolmobGearGoalsTest {
       }
       assertFalse(KolGearGoals.expression("kolmob:sea-combat", 0).contains("-equip"));
       assertFalse(KolGearGoals.expression("kolmob:sea-spell", 1).contains("-equip"));
-      assertTrue(KolGearGoals.landCombatGoal("kolmob:combat:keep"));
-      assertEquals("item", KolGearGoals.expression("kolmob:item", 0));
-      assertEquals("weapon damage, equip sea mantle",
-          KolGearGoals.expression("weapon damage, equip sea mantle", 0));
+      assertFalse(KolGearGoals.seaScoring("kolmob:combat:keep", KolGearGoals.expression("kolmob:combat:keep", 0)));
     } finally {
       Maximizer.eval = oldEval;
       Modifiers.setLocation(null);
       KoLCharacter.recalculateAdjustments();
+    }
+  }
+
+  @Test
+  void allLandPresetsIncludingNativeMeatAndItemDropRejectSeaBacks() {
+    var oldEval = Maximizer.eval;
+    // These are the real native strings from GearGoals.list, plus common imported/history
+    // aliases and weighted farming expressions. Previously they bypassed combat-only policy.
+    String[] goals = {"meat drop", "item drop", "meat", "item", "2.0 meat, 1.0 item",
+        "adv", "mainstat", "mainstat exp", "muscle", "mysticality", "moxie", "combat rate",
+        "-combat", "init", "hp", "mp", "ml", "-ml", "weapon damage", "spell damage",
+        "damage absorption", "familiar weight", "hp regen", "mp regen", "all res",
+        "kolmob:item", "kolmob:meat", "kolmob:farm", "kolmob:more-combats", "kolmob:fewer-combats"};
+    Modifiers.setLocation(AdventureDatabase.getAdventure("The Briny Deeps"));
+    try {
+      for (String goal : goals) {
+        KoLmafia.forceContinue();
+        String expr = KolGearGoals.resolve(goal);
+        assertEquals(3, KolGearGoals.excludedSeaBacks(goal, expr).size(), goal);
+        try (var scoring = KolGearGoals.scoringContext(goal, expr, "")) {
+          assertFalse(scoring.sea(), goal);
+          assertFalse(AdventureDatabase.isUnderwater(Modifiers.currentLocation));
+          Maximizer.eval = new Evaluator(expr);
+          assertTrue(KoLmafia.permitsContinue(), goal + ": " + KoLmafia.getLastMessage());
+          for (String back : new String[]{"sea mantle", "sea cape", "sea shawl"}) {
+            var oldOutfit = new MaximizerSpeculation();
+            oldOutfit.equip(Slot.CONTAINER, ItemPool.get(ItemDatabase.getItemId(back), 1));
+            oldOutfit.getScore();
+            assertTrue(oldOutfit.failed, goal + " must not keep or select " + back);
+          }
+          var landOutfit = new MaximizerSpeculation();
+          landOutfit.equip(Slot.CONTAINER, ItemPool.get(ItemDatabase.getItemId("little deuce cape"), 1));
+          landOutfit.getScore();
+          assertFalse(landOutfit.failed, goal + " must allow normal land gear");
+        }
+      }
+    } finally {
+      Maximizer.eval = oldEval;
+      Modifiers.setLocation(null);
+      KoLCharacter.recalculateAdjustments();
+    }
+  }
+
+  @Test
+  void landPolicyIsIdempotentAndExplicitSeaOrEquipmentRequestsStillWork() {
+    String land = KolGearGoals.resolve("meat drop");
+    assertEquals(land, KolGearGoals.resolve(land), "history must not add duplicate exclusions");
+    String partial = KolGearGoals.resolve("meat drop, -equip \"sea mantle\"");
+    assertEquals(land, partial);
+    assertEquals("meat drop, sea", KolGearGoals.resolve("meat drop, sea"));
+    assertTrue(KolGearGoals.excludedSeaBacks("meat drop, sea", "meat drop, sea").isEmpty());
+    for (String goal : new String[]{"kolmob:sea-meat:keep", "kolmob:sea-item:keep", "kolmob:sea-combat:keep"}) {
+      String expr = KolGearGoals.resolve(goal);
+      assertFalse(expr.contains("-equip"), goal);
+      assertTrue(KolGearGoals.excludedSeaBacks(goal, expr).isEmpty(), goal);
+    }
+    String requested = KolGearGoals.resolve("meat drop, +equip \"sea mantle\"");
+    assertFalse(requested.contains("-equip \"sea mantle\""));
+    assertEquals(java.util.List.of("sea cape", "sea shawl"),
+        KolGearGoals.excludedSeaBacks("meat drop, +equip \"sea mantle\"", requested));
+    var oldEval = Maximizer.eval;
+    try {
+      Maximizer.eval = new Evaluator(requested);
+      assertTrue(KoLmafia.permitsContinue(), requested);
+      var explicit = new MaximizerSpeculation();
+      explicit.equip(Slot.CONTAINER, ItemPool.get(ItemDatabase.getItemId("sea mantle"), 1));
+      explicit.getScore();
+      assertFalse(explicit.failed, "An explicit custom equip request is allowed");
+    } finally {
+      Maximizer.eval = oldEval;
     }
   }
 

@@ -1,9 +1,12 @@
 package net.sourceforge.kolmafia;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import net.sourceforge.kolmafia.persistence.AdventureDatabase;
+import net.sourceforge.kolmafia.persistence.ItemFinder;
 
 /** App-specific weighted combat goals, translated to native KoLmafia maximizer syntax. */
 public final class KolGearGoals {
@@ -22,7 +25,7 @@ public final class KolGearGoals {
       "0.8 moxie, 1.4 ranged damage, 0.7 elemental damage, 1 crit, -1 fumble";
 
   // The Sea's class-specific backs have incidental land stats, but their signature combat
-  // benefits are underwater-only. Land combat presets reserve these pieces for Sea builds.
+  // benefits are underwater-only. All automatic land outfits reserve these for Sea builds.
   // This is intentionally not a ban on all items with an incidental underwater bonus.
   private static final List<String> SEA_COMBAT_BACKS = List.of("sea mantle", "sea cape", "sea shawl");
 
@@ -30,23 +33,73 @@ public final class KolGearGoals {
       "hot-damage", "cold-damage", "spooky-damage", "stench-damage", "sleaze-damage",
       "hot-spell-damage", "cold-spell-damage", "spooky-spell-damage", "stench-spell-damage", "sleaze-spell-damage");
 
-  public static boolean landCombatGoal(String goal) {
-    if (goal == null || !goal.startsWith("kolmob:")) return false;
-    String key = goal.substring(7).toLowerCase(Locale.ROOT);
-    if (key.endsWith(":keep")) key = key.substring(0, key.length() - 5);
-    return switch (key) {
-      case "combat", "melee", "spell", "ranged", "survival", "quest" -> true;
-      default -> ELEMENTAL_DAMAGE_GOALS.contains(key);
-    };
+  private static final Pattern EQUIP_TERM =
+      Pattern.compile("(?i)^([+-]?\\s*[0-9.]*)\\s*equip\\s+(.+)$");
+
+  private record SeaBackConstraints(Set<String> required, Set<String> forbidden) {}
+
+  private static String[] terms(String expr) {
+    return expr.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
   }
 
-  public static boolean excludedLandCombatBack(String item) {
-    return item != null && SEA_COMBAT_BACKS.contains(item.toLowerCase(Locale.ROOT));
+  /** Respect native explicit equip/unequip terms, including quoted names and item IDs. */
+  private static SeaBackConstraints seaBackConstraints(String expr) {
+    Set<String> required = new HashSet<>();
+    Set<String> forbidden = new HashSet<>();
+    for (String term : terms(expr)) {
+      String directive = term.trim();
+      if (directive.startsWith("\"") && directive.endsWith("\""))
+        directive = directive.substring(1, directive.length() - 1).trim();
+      var matcher = EQUIP_TERM.matcher(directive);
+      if (!matcher.matches()) continue;
+      String weight = matcher.group(1).trim();
+      boolean positive;
+      try {
+        positive = weight.isEmpty() || weight.equals("+")
+            || (!weight.equals("-") && Double.parseDouble(weight) > 0);
+      } catch (NumberFormatException ignored) {
+        continue; // Native parser will give the actual syntax error.
+      }
+      String operand = matcher.group(2).trim();
+      if (operand.startsWith("\"") && operand.endsWith("\""))
+        operand = operand.substring(1, operand.length() - 1);
+      // Use the same item resolution as Mafia's equip directive, not substring
+      // matching on the whole goal (which could confuse item names with Sea mode).
+      var match = ItemFinder.getFirstMatchingItemWithMode(operand, ItemFinder.Match.EQUIP);
+      if (match == null) continue;
+      String name = match.item().getName().toLowerCase(Locale.ROOT);
+      if (SEA_COMBAT_BACKS.contains(name))
+        (positive ? required : forbidden).add(name);
+    }
+    return new SeaBackConstraints(required, forbidden);
   }
 
-  /** Pure translation, also exercised against the pinned upstream parser in regression tests. */
+  /** The postcondition checked when the user equips a complete proposed outfit. */
+  public static List<String> excludedSeaBacks(String goal, String resolved) {
+    if (resolved == null || resolved.isBlank() || seaScoring(goal, resolved)) return List.of();
+    var constraints = seaBackConstraints(resolved);
+    return SEA_COMBAT_BACKS.stream().filter(name -> !constraints.required().contains(name)).toList();
+  }
+
+  /**
+   * One policy for ALL land maximizer expressions, including raw meat/item drop presets,
+   * custom weighted farming goals, rollover and previously saved expressions. A native
+   * -equip constraint removes the piece from both the search and an already-worn outfit.
+   * Explicitly requested Sea gear and explicit Sea goals are intentional overrides.
+   */
+  private static String guardLandExpression(String goal, String expr) {
+    if (expr == null || expr.isBlank() || seaScoring(goal, expr)) return expr;
+    var constraints = seaBackConstraints(expr);
+    for (String back : SEA_COMBAT_BACKS) {
+      if (!constraints.required().contains(back) && !constraints.forbidden().contains(back))
+        expr += ", -equip \"" + back + "\"";
+    }
+    return expr;
+  }
+
+  /** Translate app goals, then enforce the shared land policy before the native search. */
   public static String expression(String goal, int primeIndex) {
-    if (goal == null || !goal.startsWith("kolmob:")) return goal;
+    if (goal == null || !goal.startsWith("kolmob:")) return guardLandExpression(goal, goal);
     String key = goal.substring(7).toLowerCase(Locale.ROOT);
     boolean sea = key.startsWith("sea-");
     if (sea) key = key.substring(4);
@@ -75,13 +128,7 @@ public final class KolGearGoals {
         throw new IllegalArgumentException("Unknown KoLmob gear goal: " + goal);
       }
     };
-    if (sea) return expr + ", sea";
-    if (landCombatGoal(goal)) {
-      // Native hard exclusions apply to the real equipment search AND already worn gear,
-      // rather than just reducing the score of an underwater item to its land stats.
-      for (String back : SEA_COMBAT_BACKS) expr += ", -equip \"" + back + "\"";
-    }
-    return expr;
+    return sea ? expr + ", sea" : guardLandExpression(goal, expr);
   }
 
   public static boolean isSea(String goal) {
@@ -93,8 +140,8 @@ public final class KolGearGoals {
     if (isSea(goal)) return true;
     if (resolved == null) return false;
     // Split only on commas outside quoted operands. Match the entire native sea term.
-    for (String term : resolved.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)")) {
-      if (term.trim().matches("(?i)[+-]?\\s*(?:[0-9]*\\.?[0-9]+)?\\s*sea")) return true;
+    for (String term : terms(resolved)) {
+      if (term.trim().matches("(?i)[+-]?\\s*(?:[0-9]*\\.?[0-9]+)?\\s*(?:sea|\"sea\")")) return true;
     }
     return false;
   }
