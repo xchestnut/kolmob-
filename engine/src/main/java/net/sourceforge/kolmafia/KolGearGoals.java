@@ -99,7 +99,12 @@ public final class KolGearGoals {
 
   /** Translate app goals, then enforce the shared land policy before the native search. */
   public static String expression(String goal, int primeIndex) {
-    if (goal == null || !goal.startsWith("kolmob:")) return guardLandExpression(goal, goal);
+    if (goal == null || !goal.startsWith("kolmob:")) {
+      // Older app versions called this "mainstat exp", which the native parser
+      // does not recognize. Its experience evaluator already scores prime-stat XP.
+      String expr = goal != null && goal.trim().equalsIgnoreCase("mainstat exp") ? "exp" : goal;
+      return guardLandExpression(goal, expr);
+    }
     String key = goal.substring(7).toLowerCase(Locale.ROOT);
     boolean sea = key.startsWith("sea-");
     if (sea) key = key.substring(4);
