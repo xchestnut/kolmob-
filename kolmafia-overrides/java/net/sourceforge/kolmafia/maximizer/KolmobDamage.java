@@ -68,6 +68,11 @@ public final class KolmobDamage implements AutoCloseable {
     new Channel(12498, SPOOKY_DAMAGE, SPOOKY_SPELL_DAMAGE),
     new Channel(12499, SLEAZE_DAMAGE, SLEAZE_SPELL_DAMAGE)
   };
+  // One insignia converts the whole weapon-element pool. Multiple competing
+  // conversions have no assumed precedence. Never convert spell bonuses.
+  private static final DoubleModifier[] ELEMENTS = {
+      HOT_DAMAGE, COLD_DAMAGE, SPOOKY_DAMAGE, STENCH_DAMAGE, SLEAZE_DAMAGE
+  };
   private static final Slot[] SLOTS = {Slot.ACCESSORY1, Slot.ACCESSORY2, Slot.ACCESSORY3};
   private static Channel channel(int id) {
     int index = id - 12494;
@@ -81,6 +86,14 @@ public final class KolmobDamage implements AutoCloseable {
   }
 
   boolean candidate(int id, MaximizerExpression goal) {
+    if (id == 5884) return weight(goal, WEAPON_DAMAGE) > 0;
+    if (id >= 9670 && id <= 9674) {
+      double target = weight(goal, ELEMENTS[id - 9670]);
+      if (target == 0) return false;
+      for (var element : ELEMENTS) if (weight(goal, element) < target) return true;
+      int buckle = switch (id) { case 9672 -> 12498; case 9673 -> 12497; default -> 12495 + id - 9670; };
+      return net.sourceforge.kolmafia.session.InventoryManager.hasItem(buckle);
+    }
     Channel c = channel(id);
     return c != null && (weight(goal, c.hit) > 0 || weight(goal, c.spell) > 0);
   }
@@ -104,6 +117,37 @@ public final class KolmobDamage implements AutoCloseable {
       details.put("Area defense", (double) defense);
     }
     double total = 0;
+    int conversion = -1;
+    boolean swordBonus = false;
+    for (Slot slot : SLOTS) {
+      var item = gear.get(slot);
+      if (item == null) continue;
+      int id = item.getItemId();
+      if (id >= 9670 && id <= 9674) conversion = conversion == -1 ? id - 9670 : -2;
+      if (id == 5884) {
+        var weapon = gear.get(Slot.WEAPON);
+        swordBonus = weapon != null && weapon.getItemId() > 0
+            && EquipmentDatabase.isSword(weapon.getItemId());
+      }
+    }
+    if (swordBonus && weight(goal, WEAPON_DAMAGE) > 0) {
+      double bonus = value(mods, gear, WEAPON_DAMAGE, goal);
+      total += bonus;
+      if (details != null) details.put("Special · Skeletal scabbard", bonus);
+    }
+    if (conversion >= 0 && (weight(goal, HOT_DAMAGE) + weight(goal, COLD_DAMAGE) + weight(goal, SPOOKY_DAMAGE) + weight(goal, STENCH_DAMAGE) + weight(goal, SLEAZE_DAMAGE) > 0)) {
+      double pool = 0, before = 0;
+      for (var element : ELEMENTS) {
+        pool += mods.getDouble(element);
+        before += weight(goal, element) * mods.getDouble(element);
+      }
+      double delta = pool * weight(goal, ELEMENTS[conversion]) - before;
+      total += delta;
+      if (details != null) details.put("Special · Converted to " + ELEMENTS[conversion].getName(), delta);
+      // Use a local copy for repeats, leaving the native speculation untouched.
+      mods = new Modifiers(mods);
+      for (var element : ELEMENTS) mods.setDouble(element, element == ELEMENTS[conversion] ? pool : 0);
+    }
     int used = 0;
     for (Slot slot : SLOTS) {
       var item = gear.get(slot);
@@ -114,6 +158,7 @@ public final class KolmobDamage implements AutoCloseable {
       if ((used & bit) != 0) continue;
       used |= bit;
       double score = Math.max(value(mods, gear, c.hit, goal), value(mods, gear, c.spell, goal));
+      if (swordBonus && c.id == 12494) score = Math.max(score, 2 * value(mods, gear, WEAPON_DAMAGE, goal));
       total += score;
       if (details != null) details.put("Repeat · " + item.getName(), score);
     }

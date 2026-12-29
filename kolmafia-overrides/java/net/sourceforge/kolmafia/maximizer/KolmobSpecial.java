@@ -16,6 +16,36 @@ import net.sourceforge.kolmafia.persistence.AdventureDatabase;
 public final class KolmobSpecial {
   public static String notes(int id) { return KolmobNotes.get(id); }
   private final MaximizerExpression goal;
+  private final boolean convert, swords;
+  private final Map<Slot, CheckedItem> partners = new java.util.EnumMap<>(Slot.class);
+  private final Map<Slot, Double> potentials = new java.util.EnumMap<>(Slot.class);
+  private static final DoubleModifier[] COLORS = {HOT_DAMAGE, COLD_DAMAGE, SPOOKY_DAMAGE, STENCH_DAMAGE, SLEAZE_DAMAGE};
+  private static boolean owned(int id) {
+    return net.sourceforge.kolmafia.session.InventoryManager.hasItem(id)
+        || net.sourceforge.kolmafia.KoLCharacter.hasEquipped(net.sourceforge.kolmafia.objectpool.ItemPool.get(id,1));
+  }
+
+  boolean partner(Slot slot, CheckedItem item, Modifiers mods) {
+    if (!convert && !swords) return false;
+    double potential = 0;
+    if (convert) for (var color : COLORS) potential += mods.getDouble(color);
+    if (swords && slot == Slot.WEAPON && net.sourceforge.kolmafia.persistence.EquipmentDatabase.isSword(item.getItemId()))
+      potential += 0.15 * net.sourceforge.kolmafia.persistence.EquipmentDatabase.getPower(item.getItemId())
+          + mods.getDouble(WEAPON_DAMAGE);
+    if (potential <= potentials.getOrDefault(slot, 0.0)) return false;
+    potentials.put(slot, potential);
+    partners.put(slot, item);
+    return true;
+  }
+
+  void promotePartners() {
+    for (var item : partners.values()) {
+      item.automaticFlag = true;
+      item.conditionalFlag = true;
+    }
+    partners.clear();
+    potentials.clear();
+  }
   private final boolean combat;
   private final double defense, physical, experience, items, attackWeight;
   private final Map<DoubleModifier, Double> targets = new HashMap<>();
@@ -34,6 +64,11 @@ public final class KolmobSpecial {
   KolmobSpecial(MaximizerExpression goal, boolean combat) {
     this.goal = goal;
     this.combat = combat;
+    swords = w(WEAPON_DAMAGE) > 0 && owned(5884);
+    boolean found = false;
+    for (int i=0; i<COLORS.length; i++)
+      if (w(COLORS[i]) > 0 && owned(9670+i)) found = true;
+    convert = found;
     defense = combat ? w(DAMAGE_REDUCTION) : 0;
     physical = Math.max(w(WEAPON_DAMAGE), w(RANGED_DAMAGE));
     attackWeight = Math.max(physical, w(SPELL_DAMAGE));

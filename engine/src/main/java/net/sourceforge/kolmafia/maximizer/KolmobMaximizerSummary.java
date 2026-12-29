@@ -63,6 +63,19 @@ public final class KolmobMaximizerSummary {
     }
     for (var b : BooleanModifier.BOOLEAN_MODIFIERS)
       if (mods.getBoolean(b)) out.append(b.getName()).append('\n');
+    for (var b : net.sourceforge.kolmafia.modifiers.BitmapModifier.BITMAP_MODIFIERS) {
+      int count = mods.getBitmap(b);
+      if (count != 0) out.append(b.getName()).append("  ").append(count).append('\n');
+    }
+    for (var d : net.sourceforge.kolmafia.modifiers.StringModifier.STRING_MODIFIERS) {
+      switch (d) {
+        case CONDITIONAL_SKILL_EQUIPPED, INTRINSIC_EFFECT, ROLLOVER_EFFECT, SKILL, STAT_TUNING, EQUALIZE, LANTERN_ELEMENT -> {
+          var text = mods.getString(d);
+          if (!text.isBlank()) out.append(d.getName()).append(" — ").append(text).append('\n');
+        }
+        default -> {}
+      }
+    }
     return out.toString();
   }
 

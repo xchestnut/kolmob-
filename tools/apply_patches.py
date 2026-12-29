@@ -3,6 +3,9 @@
 import os, sys
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kolmafia-core/src/main/java')
 PATCHES = [
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        double delta = this.getScore(mods, Map.of(Slot.NONE, item), Map.of()) - nullScore;', '        // Preserve the strongest alternate partner in each slot, without promoting every sword\n        // or off-element source into the combinatorial search.\n        if (special != null && item.initial > 0 && special.partner(slot, item, mods)) break gotItem;\n        double delta = this.getScore(mods, Map.of(Slot.NONE, item), Map.of()) - nullScore;'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    // Get best Familiars for Crown of Thrones and Buddy Bjorn', '    if (special != null) special.promotePartners();\n    // Get best Familiars for Crown of Thrones and Buddy Bjorn'),
+
     ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '  private Evaluator() {}', '  private KolmobDamage damage;\n  private KolmobSpecial special;\n  private Evaluator() {}\n\n  public void describeRepeats(Modifiers mods, Map<Slot, AdventureResult> gear, Map<String, Double> out) {\n    if (damage != null) damage.points(mods, gear, expression, out);\n    if (special != null) special.score(mods, gear, out);\n  }'),
     ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    this.expression.parse(expr);', '    this.damage = KolmobDamage.active();\n    this.expression.parse(expr);\n    if (damage != null) special = new KolmobSpecial(expression, damage.combat);'),
     ('net/sourceforge/kolmafia/maximizer/Evaluator.java', 'val += mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT);', 'val += damage == null ? mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT) : damage.percent(mods, equipment, false, mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT));'),

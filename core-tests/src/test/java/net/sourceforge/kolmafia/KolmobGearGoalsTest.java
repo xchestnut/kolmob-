@@ -388,4 +388,47 @@ public class KolmobGearGoalsTest {
       assertEquals(farm.getScore(mods), farm.getScore(mods, gear, java.util.Map.of()), 0.001);
     }
   }
+
+  @Test
+  void conversionsFeedTheMatchingBuckleOnlyAndNeverMutateTheInput() {
+    var mods = new Modifiers();
+    mods.setDouble(DoubleModifier.COLD_DAMAGE, 7);
+    mods.setDouble(DoubleModifier.HOT_DAMAGE, 12);
+    mods.setDouble(DoubleModifier.SPOOKY_DAMAGE, 4);
+    mods.setDouble(DoubleModifier.HOT_SPELL_DAMAGE, 80);
+    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(
+        Slot.ACCESSORY1, ItemPool.get(9671, 1), Slot.ACCESSORY2, ItemPool.get(12496, 1));
+    try (var context = KolGearGoals.scoringContext("cold damage", "cold damage", "")) {
+      assertEquals(46, new Evaluator("cold damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+      assertEquals(0, new Evaluator("hot damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+      assertEquals(80, new Evaluator("hot spell damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+      assertEquals(7, mods.getDouble(DoubleModifier.COLD_DAMAGE), 0.001);
+    }
+  }
+
+  @Test
+  void scabbardRequiresSword() {
+    var mods = new Modifiers();
+    mods.setDouble(DoubleModifier.WEAPON_DAMAGE, 10);
+    try (var context = KolGearGoals.scoringContext("weapon damage", "weapon damage", "")) {
+      var evaluator = new Evaluator("weapon damage");
+      var gear = new java.util.EnumMap<Slot,AdventureResult>(Slot.class);
+      gear.put(Slot.ACCESSORY1, ItemPool.get(5884,1));
+      assertEquals(10, evaluator.getScore(mods, gear, java.util.Map.of()), 0.001);
+      gear.put(Slot.WEAPON, ItemPool.get(12255,1));
+      assertTrue(evaluator.getScore(mods, gear, java.util.Map.of()) > 20);
+    }
+  }
+
+  @Test
+  void searchKeepsOffElementGearWhenAConverterIsOwned() {
+    try (var hat = internal.helpers.Player.withEquippableItem("plain paper hat");
+         var convert = internal.helpers.Player.withEquippableItem("mime army insignia (pyrotechnics)");
+         var hot = internal.helpers.Player.withEquippableItem("Hellflame belt buckle")) {
+      var plan = com.alibaba.fastjson2.JSON.parseObject(
+          KolEngine.maximizer("kolmob:hot-damage", 0, 0, 0, "equip"));
+      assertTrue(plan.getBooleanValue("gearReady"), plan::toString);
+      assertEquals(40, plan.getDoubleValue("score"), 0.001, plan::toString);
+    }
+  }
 }
