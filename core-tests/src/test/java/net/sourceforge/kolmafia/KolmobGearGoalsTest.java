@@ -429,6 +429,19 @@ public class KolmobGearGoalsTest {
           KolEngine.maximizer("kolmob:hot-damage", 0, 0, 0, "equip"));
       assertTrue(plan.getBooleanValue("gearReady"), plan::toString);
       assertEquals(40, plan.getDoubleValue("score"), 0.001, plan::toString);
+      assertEquals(20, plan.getJSONObject("bestOutfit").getJSONObject("stats")
+          .getDoubleValue("Converted · Hot weapon damage"), 0.001);
+    }
+  }
+
+  @Test
+  void ownedOneHandedSwordCanEnableAScabbard() {
+    try (var sword = internal.helpers.Player.withEquippableItem("wooden sword");
+         var sheath = internal.helpers.Player.withEquippableItem("skeletal scabbard")) {
+      var plan = com.alibaba.fastjson2.JSON.parseObject(
+          KolEngine.maximizer("weapon damage", 0, 0, 0, "equip"));
+      assertTrue(plan.getBooleanValue("gearReady"), plan::toString);
+      assertTrue(plan.getDoubleValue("score") >= 12, plan::toString);
     }
   }
 }

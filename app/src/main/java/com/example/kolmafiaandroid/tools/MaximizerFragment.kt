@@ -374,8 +374,12 @@ class MaximizerFragment : FullScreenDialog() {
                 append("Current %.1f → Outfit %.1f (%+.1f)".format(current, score, score - current))
             }
             GearGoals.elementalStat(expression())?.let { key ->
-                val a = o.optJSONObject("currentOutfit")?.optJSONObject("stats")?.optDouble(key) ?: Double.NaN
-                val b = o.optJSONObject("bestOutfit")?.optJSONObject("stats")?.optDouble(key) ?: Double.NaN
+                fun valueFor(outfit: String): Double {
+                    val stats = o.optJSONObject(outfit)?.optJSONObject("stats") ?: return Double.NaN
+                    return stats.optDouble("Converted · $key", stats.optDouble(key))
+                }
+                val a = valueFor("currentOutfit")
+                val b = valueFor("bestOutfit")
                 if (a.isFinite() && b.isFinite()) {
                     if (isNotEmpty()) append("\n")
                     append("$key bonus: %.1f → %.1f".format(a, b))

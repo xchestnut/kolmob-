@@ -143,7 +143,13 @@ public final class KolmobDamage implements AutoCloseable {
       }
       double delta = pool * weight(goal, ELEMENTS[conversion]) - before;
       total += delta;
-      if (details != null) details.put("Special · Converted to " + ELEMENTS[conversion].getName(), delta);
+      if (details != null) {
+        details.put("Special · Converted to " + ELEMENTS[conversion].getName(), delta);
+        for (var element : ELEMENTS) {
+          String label = element.getName().replace(" Damage", " weapon damage");
+          details.put("Converted · " + label, element == ELEMENTS[conversion] ? pool : 0.0);
+        }
+      }
       // Use a local copy for repeats, leaving the native speculation untouched.
       mods = new Modifiers(mods);
       for (var element : ELEMENTS) mods.setDouble(element, element == ELEMENTS[conversion] ? pool : 0);

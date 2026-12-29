@@ -29,7 +29,7 @@ public final class KolmobSpecial {
     if (!convert && !swords) return false;
     double potential = 0;
     if (convert) for (var color : COLORS) potential += mods.getDouble(color);
-    if (swords && slot == Slot.WEAPON && net.sourceforge.kolmafia.persistence.EquipmentDatabase.isSword(item.getItemId()))
+    if (swords && (slot == Slot.WEAPON || slot == Evaluator.WEAPON_1H) && net.sourceforge.kolmafia.persistence.EquipmentDatabase.isSword(item.getItemId()))
       potential += 0.15 * net.sourceforge.kolmafia.persistence.EquipmentDatabase.getPower(item.getItemId())
           + mods.getDouble(WEAPON_DAMAGE);
     if (potential <= potentials.getOrDefault(slot, 0.0)) return false;
