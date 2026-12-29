@@ -3,6 +3,14 @@
 import os, sys
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kolmafia-core/src/main/java')
 PATCHES = [
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '  private Evaluator() {}', '  private KolmobDamage damage;\n  private Evaluator() {}\n\n  public void describeRepeats(Modifiers mods, Map<Slot, AdventureResult> gear, Map<String, Double> out) {\n    if (damage != null) damage.points(mods, gear, expression, out);\n  }'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    this.expression.parse(expr);', '    this.damage = KolmobDamage.active();\n    this.expression.parse(expr);'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', 'val += mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT);', 'val += damage == null ? mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT) : damage.percent(mods, equipment, false, mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT));'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', 'val += mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT);', 'val += damage == null ? mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT) : damage.percent(mods, equipment, true, mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT));'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    // Add fudge factor for Rollover Effect', '    if (damage != null) score += damage.points(mods, equipment, expression, null);\n    // Add fudge factor for Rollover Effect'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        if ((hoboPowerUseful &&', '        // Retain repeaters even when their isolated modifier score is zero.\n        if (damage != null && damage.candidate(id, expression)) {\n          item.automaticFlag = true;\n          item.conditionalFlag = true;\n          break gotItem;\n        }\n        if ((hoboPowerUseful &&'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        !this.expression.booleanMask.isEmpty());', '        // Native bounds cannot see conditional repeats or rescaled percentages.\n        !this.expression.booleanMask.isEmpty() && (damage == null ||\n            activeScoreModifiers.stream().noneMatch(s -> s.modifier() instanceof DoubleModifier d\n                && d.name().endsWith("_DAMAGE"))));'),
+
     # Android ignores System.setProperty("user.dir"), so let the app choose the data root explicitly.
     ('net/java/dev/spellcast/utilities/UtilityConstants.java',
      '\tpublic static final File ROOT_LOCATION =\n\t\tBoolean.getBoolean( "useCWDasROOT" ) ?',

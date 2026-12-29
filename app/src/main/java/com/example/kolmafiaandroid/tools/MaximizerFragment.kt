@@ -67,7 +67,36 @@ class MaximizerFragment : FullScreenDialog() {
     private val prices = listOf("Ignore", "Buyable", "All")
 
     // replaced by KoLmafia's own list (recent expressions, then its presets) once the settings load
-    private var goals: List<Pair<String, String>> = GearGoals.list
+    private var catalog = GearGoals.list
+    private var underwater = false
+    private var goals = catalog.filterNot { GearGoals.isSea(it.second) }
+
+    private fun changeEnvironment(sea: Boolean) {
+        if (sea == underwater) return
+        val key = expression().removePrefix("kolmob:").removePrefix("sea-")
+        val match = when (key) {
+            "item drop" -> "item"
+            "meat drop" -> "meat"
+            "combat rate" -> "more-combats"
+            "-combat" -> "fewer-combats"
+            else -> key
+        }
+        underwater = sea
+        goals = catalog.filter { isUnderwater(it.second) == sea }
+        goalIndex = goals.indexOfFirst {
+            val target = it.second.removePrefix("kolmob:").removePrefix("sea-")
+            target == match || target == "$match drop" ||
+                (match == "more-combats" && target == "combat rate") ||
+                (match == "fewer-combats" && target == "-combat")
+        }.coerceAtLeast(0)
+        customExpr = ""
+        goal.options = goalNames()
+        restoreGoal()
+        maximize()
+    }
+
+    private fun isUnderwater(expr: String) = GearGoals.isSea(expr) ||
+        expr.split(',').any { it.trim().equals("sea", ignoreCase = true) }
     private var goalIndex = 0
     private var customExpr = ""
     private var scope = 0
@@ -93,6 +122,9 @@ class MaximizerFragment : FullScreenDialog() {
         col.addView(screenTitle(ctx, "Maximizer"))
         col.addView(label(ctx, "Pick a goal. KoLmafia finds the best gear and boosts; tap one to do it.", 12f, KC.muted).apply { setPadding(0, dp(ctx, 4), 0, 0) })
 
+        col.addView(toggleGroup(listOf("Land", "Sea")) { changeEnvironment(it == 1) }.also {
+            checkIndex(it, if (underwater) 1 else 0)
+        })
         col.addView(sectionLabel(ctx, "Goal", 12))
         goal = Dropdown(ctx, "Maximize for", goalNames()) { pos ->
             if (pos == goals.size) askCustom() else { goalIndex = pos; customExpr = ""; goal.options = goalNames(); maximize() }
@@ -252,8 +284,9 @@ class MaximizerFragment : FullScreenDialog() {
                     val list = (0 until a.length()).map { a.getString(it) }
                     if (list.isNotEmpty()) {
                         val was = expression()
-                        goals = (GearGoals.list + list.filterNot { GearGoals.isGenerated(it) }.map { GearGoals.label(it) to it })
+                        catalog = (GearGoals.list + list.filterNot { GearGoals.isGenerated(it) }.map { GearGoals.label(it) to it })
                             .distinctBy { it.first.trim().lowercase() }
+                        goals = catalog.filter { isUnderwater(it.second) == underwater }
                         if (customExpr.isEmpty()) goalIndex = goals.indexOfFirst { it.second == was }.coerceAtLeast(0)
                         goal.options = goalNames()
                         restoreGoal()
@@ -274,7 +307,8 @@ class MaximizerFragment : FullScreenDialog() {
     /** Runs the maximizer with the current options. A change made while it runs is picked up when it finishes. */
     private fun maximize(done: String? = null) {
         if (loading) return
-        seaOptions.visibility = if (GearGoals.isSea(expression())) View.VISIBLE else View.GONE
+        swimSwitch.visibility = if (GearGoals.isSea(expression())) View.VISIBLE else View.GONE
+        seaOptions.visibility = if (underwater || isUnderwater(expression())) View.VISIBLE else View.GONE
         if (busy) { rerun = true; return }
         val on = filters.map { it.first }.filter { filterOn[it] == true }
         if (on.isEmpty()) {
@@ -283,16 +317,21 @@ class MaximizerFragment : FullScreenDialog() {
             boosts = emptyList(); latest = null; gearReady = false; wearAll.isEnabled = false; return
         }
         busy = true; rerun = false
-        val expr = expression().let { if (GearGoals.isSea(it) && !swimSwitch.isChecked) "$it:keep" else it }
+        val expr = when {
+            GearGoals.isSea(expression()) && !swimSwitch.isChecked -> "${expression()}:keep"
+            underwater && !isUnderwater(expression()) -> "${expression()}, sea"
+            else -> expression()
+        }
         heading.text = goalName()
         outfitSummary.visibility = View.GONE
         latest = null
         gearReady = false
         status.text = done ?: "Maximizing…"; status.setTextColor(KC.muted)
         wearAll.isEnabled = false
-        results.alpha = 0.4f
+        results.removeAllViews()
+        boosts = emptyList()
         KolEngineHost.maximizer(expr, scope, maxPrice, priceLevel, on.joinToString(","),
-            if (GearGoals.isSea(expression()) && seaZoneIndex > 0) seaZones[seaZoneIndex] else "") { json ->
+            if (isUnderwater(expr) && seaZoneIndex > 0) seaZones[seaZoneIndex] else "") { json ->
             activity?.runOnUiThread {
                 busy = false
                 if (!isAdded || view == null) return@runOnUiThread
@@ -336,6 +375,16 @@ class MaximizerFragment : FullScreenDialog() {
                 if (a.isFinite() && b.isFinite()) {
                     if (isNotEmpty()) append("\n")
                     append("$key bonus: %.1f → %.1f".format(a, b))
+                }
+            }
+            o.optJSONObject("bestOutfit")?.optJSONObject("stats")?.let { stats ->
+                if (stats.has("Estimated base hit")) {
+                    val defense = stats.optInt("Area defense")
+                    append("\nEstimated base hit %.1f".format(stats.optDouble("Estimated base hit")))
+                    append(if (defense > 0) " · area defense $defense" else " · matched opponent")
+                }
+                for (key in stats.keys()) if (key.startsWith("Repeat · ")) {
+                    append("\n${key.removePrefix("Repeat · ")} %+.1f pts (one estimated repeat)".format(stats.optDouble(key)))
                 }
             }
             o.optString("scoredLocation").takeIf { it.isNotBlank() }?.let {

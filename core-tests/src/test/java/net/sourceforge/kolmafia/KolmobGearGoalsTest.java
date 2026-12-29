@@ -280,4 +280,52 @@ public class KolmobGearGoalsTest {
     assertFalse(KolGearGoals.seaScoring("item, equip \"foo, sea, bar\"", "item, equip \"foo, sea, bar\""));
   }
 
+
+  @Test
+  void bucklePointsFollowMatchingOutfitDamageOnly() {
+    String[] elements = {"hot", "cold", "stench", "spooky", "sleaze"};
+    String[] names = {"Hellflame", "Hellfrost", "Hellbarf", "Hellscream", "Hellsmut"};
+    for (int i = 0; i < elements.length; i++) {
+      var buckle = ItemPool.get(ItemDatabase.getItemId(names[i] + " belt buckle"), 1);
+      assertEquals(12495 + i, buckle.getItemId());
+      java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.ACCESSORY2, buckle);
+      for (String suffix : new String[]{"-damage", "-spell-damage"}) {
+        String key = elements[i] + suffix;
+        var type = DoubleModifier.valueOf(key.toUpperCase(Locale.ROOT).replace('-', '_'));
+        for (String prefix : new String[]{"kolmob:", "kolmob:sea-"}) {
+          String goal = prefix + key;
+          String expr = KolGearGoals.expression(goal, 0);
+          try (var ctx = KolGearGoals.scoringContext(goal, expr, "")) {
+            var eval = new Evaluator(expr);
+            var mods = new Modifiers();
+            mods.setDouble(DoubleModifier.COLD_RESISTANCE, 90);
+            assertEquals(0, eval.getScore(mods, gear, java.util.Map.of()) - eval.getScore(mods), 0.001);
+            for (int flat : new int[]{7, 41}) {
+              mods.setDouble(type, flat);
+              assertEquals(flat, eval.getScore(mods, gear, java.util.Map.of()) - eval.getScore(mods), 0.001);
+            }
+            var farm = new Evaluator("meat drop");
+            assertEquals(farm.getScore(mods), farm.getScore(mods, gear, java.util.Map.of()), 0.001);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void physicalRepeatAndPercentageUseTheSameHitAndStayScoped() {
+    var mods = new Modifiers();
+    mods.setDouble(DoubleModifier.WEAPON_DAMAGE_PCT, 50);
+    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.ACCESSORY1, ItemPool.get(12494, 1));
+    try (var ctx = KolGearGoals.scoringContext("weapon damage", "weapon damage", "")) {
+      var eval = new Evaluator("weapon damage");
+      var details = new java.util.HashMap<String, Double>();
+      eval.describeRepeats(mods, gear, details);
+      double hit = details.get("Estimated base hit");
+      assertTrue(hit > 0);
+      assertEquals(hit * 0.5, eval.getScore(mods), 0.001);
+      assertEquals(hit * 2, eval.getScore(mods, gear, java.util.Map.of()), 0.001);
+    }
+    assertEquals(50, new Evaluator("weapon damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+  }
 }

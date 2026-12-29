@@ -27,6 +27,7 @@ public final class KolmobMaximizerSummary {
     Modifiers mods = spec.calculate();
     var predicted = mods.predict();
     Map<String, Double> stats = new LinkedHashMap<>();
+    Maximizer.eval.describeRepeats(mods, spec.equipment, stats);
     stats.put("Muscle", (double) predicted.get(DerivedModifier.BUFFED_MUS));
     stats.put("Mysticality", (double) predicted.get(DerivedModifier.BUFFED_MYS));
     stats.put("Moxie", (double) predicted.get(DerivedModifier.BUFFED_MOX));

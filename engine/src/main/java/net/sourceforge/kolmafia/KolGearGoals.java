@@ -124,8 +124,8 @@ public final class KolGearGoals {
       case "meat" -> "meat";
       case "farm" -> "2 meat, 1 item";
       case "quest" -> DEFENSE + ", " + style + ", 0.9 item";
-      case "more-combats" -> "combat rate, underwater combat rate";
-      case "fewer-combats" -> "-combat rate, -underwater combat rate";
+      case "more-combats" -> sea ? "combat rate, underwater combat rate" : "combat rate";
+      case "fewer-combats" -> sea ? "-combat rate, -underwater combat rate" : "-combat rate";
       case "gladiator" -> DEFENSE + ", " + MELEE + ", outfit \"Mer-kin Gladiatorial Gear\"";
       case "scholar" -> DEFENSE + ", " + SPELL + ", outfit \"Mer-kin Scholar's Vestments\"";
       default -> {
@@ -162,6 +162,7 @@ public final class KolGearGoals {
     private final double oldML = Modifiers.currentML;
     private final boolean sea;
     private final String label;
+    private final net.sourceforge.kolmafia.maximizer.KolmobDamage damage;
 
     private ScoringContext(String goal, String resolved, String seaLocation) {
       this.sea = seaScoring(goal, resolved);
@@ -184,6 +185,7 @@ public final class KolGearGoals {
       } else {
         label = oldLocation;
       }
+      damage = new net.sourceforge.kolmafia.maximizer.KolmobDamage();
     }
 
     public boolean sea() { return sea; }
@@ -191,6 +193,7 @@ public final class KolGearGoals {
 
     @Override public void close() {
       // Do not change nextAdventure, selectedLocation, or where the character adventures.
+      damage.close();
       Modifiers.currentLocation = oldLocation;
       Modifiers.currentZone = oldZone;
       Modifiers.currentML = oldML;

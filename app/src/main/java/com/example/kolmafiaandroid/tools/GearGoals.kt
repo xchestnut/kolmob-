@@ -11,7 +11,7 @@ object GearGoals {
         )
     }
     val elementalDamageStats = elementalGoals.map { it.first }
-    fun elementalStat(expr: String): String? = elementalGoals.firstOrNull { it.second == expr }?.first
+    fun elementalStat(expr: String): String? = elementalGoals.firstOrNull { it.second == expr.replace("kolmob:sea-", "kolmob:") }?.first
 
     // Alias native KoLmafia history and presets to the same visible name, not a duplicate option.
     private val elementalAliases = elements.flatMap { element ->
@@ -22,7 +22,7 @@ object GearGoals {
         )
     }.toMap()
 
-    val list: List<Pair<String, String>> = listOf(
+    private val presets = listOf(
         "Overall combat (class-aware)" to "kolmob:combat",
         "Melee combat" to "kolmob:melee",
         "Spell combat" to "kolmob:spell",
@@ -64,6 +64,11 @@ object GearGoals {
         "HP regen" to "hp regen",
         "MP regen" to "mp regen",
     )
+
+    private val seaElements = elementalGoals.map { (name, key) ->
+        "Underwater ${name.lowercase()}" to key.replace("kolmob:", "kolmob:sea-")
+    }
+    val list = presets.filterNot { isSea(it.second) } + presets.filter { isSea(it.second) } + seaElements
 
     // plain names for KoLmafia's own presets (maximizerList); anything else shows as the expression itself
     private val names: Map<String, String> = list.associate { it.second to it.first } + mapOf(
