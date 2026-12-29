@@ -3,13 +3,13 @@
 import os, sys
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'kolmafia-core/src/main/java')
 PATCHES = [
-    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '  private Evaluator() {}', '  private KolmobDamage damage;\n  private Evaluator() {}\n\n  public void describeRepeats(Modifiers mods, Map<Slot, AdventureResult> gear, Map<String, Double> out) {\n    if (damage != null) damage.points(mods, gear, expression, out);\n  }'),
-    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    this.expression.parse(expr);', '    this.damage = KolmobDamage.active();\n    this.expression.parse(expr);'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '  private Evaluator() {}', '  private KolmobDamage damage;\n  private KolmobSpecial special;\n  private Evaluator() {}\n\n  public void describeRepeats(Modifiers mods, Map<Slot, AdventureResult> gear, Map<String, Double> out) {\n    if (damage != null) damage.points(mods, gear, expression, out);\n    if (special != null) special.score(mods, gear, out);\n  }'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    this.expression.parse(expr);', '    this.damage = KolmobDamage.active();\n    this.expression.parse(expr);\n    if (damage != null) special = new KolmobSpecial(expression, damage.combat);'),
     ('net/sourceforge/kolmafia/maximizer/Evaluator.java', 'val += mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT);', 'val += damage == null ? mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT) : damage.percent(mods, equipment, false, mods.getDouble(DoubleModifier.WEAPON_DAMAGE_PCT));'),
     ('net/sourceforge/kolmafia/maximizer/Evaluator.java', 'val += mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT);', 'val += damage == null ? mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT) : damage.percent(mods, equipment, true, mods.getDouble(DoubleModifier.RANGED_DAMAGE_PCT));'),
-    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    // Add fudge factor for Rollover Effect', '    if (damage != null) score += damage.points(mods, equipment, expression, null);\n    // Add fudge factor for Rollover Effect'),
-    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        if ((hoboPowerUseful &&', '        // Retain repeaters even when their isolated modifier score is zero.\n        if (damage != null && damage.candidate(id, expression)) {\n          item.automaticFlag = true;\n          item.conditionalFlag = true;\n          break gotItem;\n        }\n        if ((hoboPowerUseful &&'),
-    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        !this.expression.booleanMask.isEmpty());', '        // Native bounds cannot see conditional repeats or rescaled percentages.\n        !this.expression.booleanMask.isEmpty() && (damage == null ||\n            activeScoreModifiers.stream().noneMatch(s -> s.modifier() instanceof DoubleModifier d\n                && d.name().endsWith("_DAMAGE"))));'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '    // Add fudge factor for Rollover Effect', '    if (damage != null) score += damage.points(mods, equipment, expression, null);\n    if (special != null) score += special.score(mods, equipment, null);\n    // Add fudge factor for Rollover Effect'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        if ((hoboPowerUseful &&', '        // Retain repeaters even when their isolated modifier score is zero.\n        if (damage != null && (damage.candidate(id, expression) || special.needsPartners(id))) {\n          item.automaticFlag = true;\n          item.conditionalFlag = true;\n          break gotItem;\n        }\n        if ((hoboPowerUseful &&'),
+    ('net/sourceforge/kolmafia/maximizer/Evaluator.java', '        !this.expression.booleanMask.isEmpty());', '        // Native bounds cannot see conditional repeats or rescaled percentages.\n        !this.expression.booleanMask.isEmpty() && (damage == null || !special.affectsBounds()));'),
 
     # Android ignores System.setProperty("user.dir"), so let the app choose the data root explicitly.
     ('net/java/dev/spellcast/utilities/UtilityConstants.java',
@@ -52,6 +52,35 @@ PATCHES = [
 
   public static final boolean isInstanceRunning() {'''),
 ]
+# Keep the equipment notes that the native numeric modifier parser skips.
+# Generate from the same pinned data as the running game engine, without web requests.
+import re, json, html
+from pathlib import Path
+def equipment_notes():
+    data = Path(ROOT).parent / 'resources' / 'data'
+    names = {}
+    for line in (data / 'items.txt').read_text(encoding='utf8').splitlines():
+        fields = line.split('\t')
+        if len(fields) >= 5 and fields[0].isdigit():
+            names[fields[1]] = int(fields[0])
+    notes = {}
+    gear = (data / 'modifiers.txt').read_text(encoding='utf8').split('# Hats section')[1].split('# Minstrel section')[0]
+    for line in gear.splitlines():
+        if not line.startswith('# ') or ': ' not in line: continue
+        name, detail = line[2:].split(': ',1)
+        if name not in names: continue
+        clean = html.unescape(re.sub('<[^>]*>', '', detail.replace('<br/>', ' ').replace('<p>', ' ')))
+        notes.setdefault(names[name], []).append(' '.join(clean.split()))
+    out = Path(ROOT) / 'net/sourceforge/kolmafia/maximizer/KolmobNotes.java'
+    rows = ['package net.sourceforge.kolmafia.maximizer;', 'final class KolmobNotes {',
+            '  static String get(int id) { return switch (id) {']
+    for id, lines in notes.items():
+        rows.append('    case %d -> %s;' % (id,json.dumps(' • '.join(lines),ensure_ascii=False)))
+    rows += ['    default -> "";', '  }; }', '}']
+    out.write_text('\n'.join(rows),encoding='utf8')
+    print('Indexed', len(notes), 'equipment descriptions')
+equipment_notes()
+
 bad = 0
 for rel, old, new in PATCHES:
     p = os.path.join(ROOT, rel)

@@ -250,6 +250,7 @@ public final class KolEngine {
       net.sourceforge.kolmafia.maximizer.KolmobMaximizerSummary.Outfit outfit) {
     sb.append("{\"playerUnderwater\":").append(outfit.playerUnderwater())
         .append(",\"familiarUnderwater\":").append(outfit.familiarUnderwater())
+        .append(",\"effects\":").append(quote(outfit.effects()))
         .append(",\"familiar\":").append(quote(outfit.familiar()))
         .append(",\"stats\":{");
     boolean first = true;

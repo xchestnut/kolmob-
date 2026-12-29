@@ -133,6 +133,12 @@ public final class KolGearGoals {
         throw new IllegalArgumentException("Unknown KoLmob gear goal: " + goal);
       }
     };
+    if (expr.startsWith(DEFENSE) || key.equals("survival")) {
+      expr += ", 3 damage aura, 1.5 thorns";
+      if (expr.contains("weapon damage") || expr.contains("ranged damage"))
+        expr += ", 0.6 reduce enemy defense, 0.05 poison chance";
+      if (expr.contains("spell damage")) expr += ", -2 combat mana cost";
+    }
     return sea ? expr + ", sea" : guardLandExpression(goal, expr);
   }
 
@@ -185,7 +191,8 @@ public final class KolGearGoals {
       } else {
         label = oldLocation;
       }
-      damage = new net.sourceforge.kolmafia.maximizer.KolmobDamage();
+      damage = new net.sourceforge.kolmafia.maximizer.KolmobDamage(
+          resolved != null && (resolved.startsWith(DEFENSE) || resolved.startsWith("0.4 hp, 0.3 moxie, 2 dr")));
     }
 
     public boolean sea() { return sea; }

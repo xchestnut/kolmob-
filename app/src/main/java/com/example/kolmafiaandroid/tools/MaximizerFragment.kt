@@ -156,6 +156,22 @@ class MaximizerFragment : FullScreenDialog() {
         col.addView(status)
         outfitSummary = label(ctx, "", 13f, KC.text).apply { setPadding(0, 0, 0, dp(ctx, 8)); visibility = View.GONE }
         col.addView(outfitSummary)
+        col.addView(MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Special effects & modifiers"
+            isAllCaps = false
+            setOnClickListener {
+                val data = latest
+                val message = if (data == null) "Run the maximizer to inspect an outfit." else buildString {
+                    append("Points estimate the value for this goal. Equipment notes are for reference. Unmodeled effects get no extra points.")
+                    append("\n\nPROPOSED\n")
+                    append(data.optJSONObject("bestOutfit")?.optString("effects").orEmpty())
+                    append("\nCURRENT\n")
+                    append(data.optJSONObject("currentOutfit")?.optString("effects").orEmpty())
+                }
+                ScrollSafeDialogBuilder(ctx).setTitle("Special effects & modifiers").setMessage(message)
+                    .setPositiveButton("Close", null).show()
+            }
+        })
         results = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         col.addView(results)
 
@@ -371,6 +387,9 @@ class MaximizerFragment : FullScreenDialog() {
                     append("\nEstimated base hit %.1f".format(stats.optDouble("Estimated base hit")))
                     append(if (defense > 0) " · area defense $defense" else " · matched opponent")
                 }
+                val extra = stats.keys().asSequence().filter { it.startsWith("Special · ") }
+                    .sumOf { stats.optDouble(it, 0.0) }
+                if (extra != 0.0) append("\nOther special effects %+.1f pts (estimated)".format(extra))
                 for (key in stats.keys()) if (key.startsWith("Repeat · ")) {
                     append("\n${key.removePrefix("Repeat · ")} %+.1f pts (one estimated repeat)".format(stats.optDouble(key)))
                 }

@@ -17,7 +17,9 @@ public final class KolmobDamage implements AutoCloseable {
   private final KolmobDamage previous;
   private final int defense;
 
-  public KolmobDamage() {
+  final boolean combat;
+  public KolmobDamage(boolean combat) {
+    this.combat = combat;
     previous = ACTIVE.get();
     var area = AdventureDatabase.getAreaCombatData(Modifiers.currentLocation == null ? "" : Modifiers.currentLocation);
     int[] defenses = area == null ? new int[0] : area.getMonsters().stream()

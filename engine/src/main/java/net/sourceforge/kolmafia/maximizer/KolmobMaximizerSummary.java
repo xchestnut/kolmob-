@@ -1,6 +1,8 @@
 package net.sourceforge.kolmafia.maximizer;
 
 import java.util.LinkedHashMap;
+import net.sourceforge.kolmafia.equipment.Slot;
+import net.sourceforge.kolmafia.request.EquipmentRequest;
 import java.util.Map;
 import net.sourceforge.kolmafia.Modifiers;
 import net.sourceforge.kolmafia.modifiers.BooleanModifier;
@@ -12,7 +14,7 @@ public final class KolmobMaximizerSummary {
   private KolmobMaximizerSummary() {}
 
   public record Outfit(double score, boolean failed, boolean playerUnderwater,
-      boolean familiarUnderwater, String familiar, Map<String, Double> stats) {}
+      boolean familiarUnderwater, String familiar, Map<String, Double> stats, String effects) {}
 
   public static Outfit current() {
     return describe(new MaximizerSpeculation());
@@ -20,6 +22,48 @@ public final class KolmobMaximizerSummary {
 
   public static Outfit best() {
     return describe(Maximizer.best);
+  }
+
+  private static String report(MaximizerSpeculation spec, Modifiers mods, Map<String, Double> stats) {
+    var out = new StringBuilder();
+    for (var e : stats.entrySet()) {
+      if (e.getKey().startsWith("Special · ") || e.getKey().startsWith("Repeat · "))
+        out.append(String.format(java.util.Locale.ROOT, "%s  %+.2f pts%n", e.getKey(), e.getValue()));
+    }
+    out.append("\nItem contribution · score lost if removed\nShared bonuses can appear on multiple pieces. Do not add these values.\n");
+    boolean failed = Maximizer.eval.failed;
+    boolean exceeded = Maximizer.eval.exceeded;
+    try {
+      for (var slot : new Slot[]{Slot.HAT, Slot.CONTAINER, Slot.SHIRT, Slot.WEAPON, Slot.OFFHAND,
+          Slot.PANTS, Slot.ACCESSORY1, Slot.ACCESSORY2, Slot.ACCESSORY3, Slot.FAMILIAR}) {
+        var item = spec.equipment.get(slot);
+        if (item == null || item.getItemId() <= 0) continue;
+        var without = spec.clone();
+        if (without == null) continue;
+        without.equip(slot, EquipmentRequest.UNEQUIP);
+        without.setUnscored();
+        double delta = spec.getScore() - without.getScore();
+        out.append(String.format(java.util.Locale.ROOT, "%s  %+.2f%s%n", item.getName(), delta,
+            !spec.failed && without.failed ? " (required)" : ""));
+      }
+    } finally {
+      Maximizer.eval.failed = failed;
+      Maximizer.eval.exceeded = exceeded;
+    }
+    out.append("\nEquipment notes\n");
+    for (var item : spec.equipment.values()) {
+      if (item == null || item.getItemId() <= 0) continue;
+      var text = KolmobSpecial.notes(item.getItemId());
+      if (!text.isBlank()) out.append(item.getName()).append(" — ").append(text).append('\n');
+    }
+    out.append("\nActive modifiers (includes buffs and familiar)\n");
+    for (var d : DoubleModifier.DOUBLE_MODIFIERS) {
+      double v = mods.getDouble(d);
+      if (v != 0 && Double.isFinite(v)) out.append(d.getName()).append("  ").append(v).append('\n');
+    }
+    for (var b : BooleanModifier.BOOLEAN_MODIFIERS)
+      if (mods.getBoolean(b)) out.append(b.getName()).append('\n');
+    return out.toString();
   }
 
   private static Outfit describe(MaximizerSpeculation spec) {
@@ -58,6 +102,6 @@ public final class KolmobMaximizerSummary {
     stats.put("Meat drop %", mods.getDouble(DoubleModifier.MEATDROP) + Math.min(0, mods.getDouble(DoubleModifier.MEATDROP_PENALTY)));
     stats.put("Underwater combat rate", mods.getDouble(DoubleModifier.UNDERWATER_COMBAT_RATE));
     return new Outfit(score, spec.failed, mods.getBoolean(BooleanModifier.ADVENTURE_UNDERWATER),
-        mods.getBoolean(BooleanModifier.UNDERWATER_FAMILIAR), spec.getFamiliar().getRace(), stats);
+        mods.getBoolean(BooleanModifier.UNDERWATER_FAMILIAR), spec.getFamiliar().getRace(), stats, report(spec, mods, stats));
   }
 }

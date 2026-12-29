@@ -342,7 +342,50 @@ public class KolmobGearGoalsTest {
       assertEquals(20, stats.getDoubleValue("Cold weapon damage"), 0.001);
       assertEquals(20, stats.getDoubleValue("Repeat · Hellfrost belt buckle"), 0.001);
       assertEquals(40, plan.getDoubleValue("score"), 0.001);
+      var effects = plan.getJSONObject("bestOutfit").getString("effects");
+      assertTrue(effects.contains("plain paper hat  +40.00"), effects);
+      assertTrue(effects.contains("Hellfrost belt buckle  +20.00"), effects);
       assertFalse(plan.getBooleanValue("seaGoal"));
+    }
+  }
+
+  @Test
+  void descriptionsAndCriticalEffectsUseTheWholeOutfit() {
+    var bindle = ItemPool.get(ItemDatabase.getItemId("freezin' bindle"), 1);
+    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.WEAPON, bindle);
+    var mods = new Modifiers();
+    String goal = "kolmob:cold-damage";
+    String expr = KolGearGoals.expression(goal, 0);
+    try (var context = KolGearGoals.scoringContext(goal, expr, "")) {
+      var evaluator = new Evaluator(expr);
+      for (int rate : new int[]{0, 20, 100, 125}) {
+        mods.setDouble(DoubleModifier.CRITICAL_PCT, rate);
+        assertEquals(85 * Math.min(1, rate / 100.0), evaluator.getScore(mods, gear, java.util.Map.of())
+            - evaluator.getScore(mods), 0.001);
+      }
+      assertEquals(0.0, new Evaluator("hot damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+    }
+  }
+
+  @Test
+  void defensiveAndPassiveSpecialsStayOutOfFarming() {
+    var halo = ItemPool.get(ItemDatabase.getItemId("angelbone halo"), 1);
+    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.HAT, halo);
+    var mods = new Modifiers();
+    String expr = KolGearGoals.expression("kolmob:survival", 0);
+    try (var context = KolGearGoals.scoringContext("kolmob:survival", expr, "")) {
+      var evaluator = new Evaluator(expr);
+      double start = evaluator.getScore(mods);
+      assertEquals(9, evaluator.getScore(mods, gear, java.util.Map.of()) - start, 0.001);
+      mods.setDouble(DoubleModifier.DAMAGE_AURA, 1);
+      mods.setDouble(DoubleModifier.THORNS, 1);
+      assertEquals(4.5, evaluator.getScore(mods) - start, 0.001);
+      mods.setDouble(DoubleModifier.FIRST_HIT_DAMAGE_REDUCTION, 401);
+      assertEquals(43.5, evaluator.getScore(mods, gear, java.util.Map.of()) - start, 0.001);
+    }
+    try (var context = KolGearGoals.scoringContext("meat", "meat", "")) {
+      var farm = new Evaluator("meat");
+      assertEquals(farm.getScore(mods), farm.getScore(mods, gear, java.util.Map.of()), 0.001);
     }
   }
 }
