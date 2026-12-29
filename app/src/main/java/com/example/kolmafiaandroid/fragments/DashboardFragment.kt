@@ -57,6 +57,7 @@ class DashboardFragment : Fragment() {
     private val tabNames = listOf("Overview", "Gear", "Skills", "Appetite", "Items")
 
     private var gearGoal = 0
+    private var gearSea = false
     private var gearOptimizing = false
     private var gearResult = ""
 
@@ -336,7 +337,28 @@ class DashboardFragment : Fragment() {
     private fun gearTab(o: JSONObject) {
         val ctx = requireContext()
         val best = card(ctx, body, "Equipment optimizer")
-        val goals = GearGoals.list
+        val goals = GearGoals.list.filter { GearGoals.isSea(it.second) == gearSea }
+        val environment = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Land", "Sea").forEachIndexed { i, title ->
+            val sea = i == 1
+            val style = if (sea == gearSea) com.google.android.material.R.attr.materialButtonStyle
+                else com.google.android.material.R.attr.materialButtonOutlinedStyle
+            environment.addView(com.google.android.material.button.MaterialButton(ctx, null, style).apply {
+                text = title
+                isAllCaps = false
+                isEnabled = !gearOptimizing
+                setOnClickListener {
+                    if (sea != gearSea) {
+                        val next = GearGoals.list.filter { GearGoals.isSea(it.second) == sea }
+                        gearGoal = GearGoals.pairedIndex(goals[gearGoal].second, next)
+                        gearSea = sea
+                        gearResult = ""
+                        renderBody()
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        best.addView(environment)
         gearGoal = gearGoal.coerceIn(0, goals.lastIndex)
         best.addView(Dropdown(ctx, "Best gear for", goals.map { it.first }, selected = gearGoal) { index ->
             gearGoal = index

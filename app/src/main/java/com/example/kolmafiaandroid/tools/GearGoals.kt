@@ -70,6 +70,23 @@ object GearGoals {
     }
     val list = presets.filterNot { isSea(it.second) } + presets.filter { isSea(it.second) } + seaElements
 
+    fun pairedIndex(expression: String, goals: List<Pair<String, String>>): Int {
+        val key = expression.removePrefix("kolmob:").removePrefix("sea-")
+        val match = when (key) {
+            "item drop" -> "item"
+            "meat drop" -> "meat"
+            "combat rate" -> "more-combats"
+            "-combat" -> "fewer-combats"
+            else -> key
+        }
+        return goals.indexOfFirst {
+            val target = it.second.removePrefix("kolmob:").removePrefix("sea-")
+            target == match || target == "$match drop" ||
+                (match == "more-combats" && target == "combat rate") ||
+                (match == "fewer-combats" && target == "-combat")
+        }.coerceAtLeast(0)
+    }
+
     // plain names for KoLmafia's own presets (maximizerList); anything else shows as the expression itself
     private val names: Map<String, String> = list.associate { it.second to it.first } + mapOf(
         "mainstat" to "Main stat", "mus" to "Muscle", "mys" to "Mysticality", "mox" to "Moxie",

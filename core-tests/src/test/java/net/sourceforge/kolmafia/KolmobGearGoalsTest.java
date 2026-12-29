@@ -316,16 +316,33 @@ public class KolmobGearGoalsTest {
   void physicalRepeatAndPercentageUseTheSameHitAndStayScoped() {
     var mods = new Modifiers();
     mods.setDouble(DoubleModifier.WEAPON_DAMAGE_PCT, 50);
-    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.ACCESSORY1, ItemPool.get(12494, 1));
+    java.util.Map<Slot, AdventureResult> gear = java.util.Map.of(Slot.ACCESSORY1, ItemPool.get(12494, 1), Slot.WEAPON, ItemPool.get(ItemDatabase.getItemId("seal-clubbing club"), 1));
     try (var ctx = KolGearGoals.scoringContext("weapon damage", "weapon damage", "")) {
       var eval = new Evaluator("weapon damage");
       var details = new java.util.HashMap<String, Double>();
       eval.describeRepeats(mods, gear, details);
       double hit = details.get("Estimated base hit");
       assertTrue(hit > 0);
-      assertEquals(hit * 0.5, eval.getScore(mods), 0.001);
+      assertEquals(hit * 0.5, eval.getScore(mods, java.util.Map.of(Slot.WEAPON, gear.get(Slot.WEAPON)), java.util.Map.of()), 0.001);
       assertEquals(hit * 2, eval.getScore(mods, gear, java.util.Map.of()), 0.001);
     }
     assertEquals(50, new Evaluator("weapon damage").getScore(mods, gear, java.util.Map.of()), 0.001);
+  }
+
+  @Test
+  void ownedSearchFindsBuckleSynergyAndDropsTheSeaBack() {
+    try (var hat = internal.helpers.Player.withEquippableItem("plain paper hat");
+         var cold = internal.helpers.Player.withEquippableItem("Hellfrost belt buckle");
+         var hot = internal.helpers.Player.withEquippableItem("Hellflame belt buckle");
+         var back = internal.helpers.Player.withEquipped(Slot.CONTAINER, "sea mantle")) {
+      var plan = com.alibaba.fastjson2.JSON.parseObject(
+          KolEngine.maximizer("kolmob:cold-damage", 0, 0, 0, "equip"));
+      assertTrue(plan.getBooleanValue("gearReady"), plan::toString);
+      var stats = plan.getJSONObject("bestOutfit").getJSONObject("stats");
+      assertEquals(20, stats.getDoubleValue("Cold weapon damage"), 0.001);
+      assertEquals(20, stats.getDoubleValue("Repeat · Hellfrost belt buckle"), 0.001);
+      assertEquals(40, plan.getDoubleValue("score"), 0.001);
+      assertFalse(plan.getBooleanValue("seaGoal"));
+    }
   }
 }

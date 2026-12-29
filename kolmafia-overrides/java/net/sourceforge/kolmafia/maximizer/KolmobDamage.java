@@ -41,7 +41,9 @@ public final class KolmobDamage implements AutoCloseable {
 
   private double hit(Modifiers mods, Map<Slot, AdventureResult> gear, boolean ranged) {
     var weapon = gear.get(Slot.WEAPON);
-    if (weapon == null) weapon = gear.get(Slot.NONE);
+    // Isolated modifier/slot comparisons have no weapon context. Keep the native
+    // reference hit here. Full speculation supplies a weapon or UNEQUIP.
+    if (weapon == null) return 100;
     int power = weapon == null || weapon.getItemId() <= 0 ? 0 : EquipmentDatabase.getPower(weapon.getItemId());
     int stat = mods.predict().get(ranged ? DerivedModifier.BUFFED_MOX : DerivedModifier.BUFFED_MUS);
     int target = defense > 0 ? defense : ranged ? rangedReference : meleeReference;

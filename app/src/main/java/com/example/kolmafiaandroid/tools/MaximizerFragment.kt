@@ -73,22 +73,10 @@ class MaximizerFragment : FullScreenDialog() {
 
     private fun changeEnvironment(sea: Boolean) {
         if (sea == underwater) return
-        val key = expression().removePrefix("kolmob:").removePrefix("sea-")
-        val match = when (key) {
-            "item drop" -> "item"
-            "meat drop" -> "meat"
-            "combat rate" -> "more-combats"
-            "-combat" -> "fewer-combats"
-            else -> key
-        }
+        val previous = expression()
         underwater = sea
         goals = catalog.filter { isUnderwater(it.second) == sea }
-        goalIndex = goals.indexOfFirst {
-            val target = it.second.removePrefix("kolmob:").removePrefix("sea-")
-            target == match || target == "$match drop" ||
-                (match == "more-combats" && target == "combat rate") ||
-                (match == "fewer-combats" && target == "-combat")
-        }.coerceAtLeast(0)
+        goalIndex = GearGoals.pairedIndex(previous, goals)
         customExpr = ""
         goal.options = goalNames()
         restoreGoal()
